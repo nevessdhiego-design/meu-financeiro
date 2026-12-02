@@ -3,7 +3,7 @@
 const { fmt, pct, escapeHtml, pad2, todayISO, curMonth, shiftMonth, monthLabel, monthShort, normalizeImportText,
         parseImportNumber, parseImportDate, monthlyTotals, matchesSearch, backupStatus,
         dayLabel, groupByDay, categoryTotals, monthSummary, installmentSchedule, dataWarnings, recategorize,
-        applyCategoryToSimilar, isNeutral, parseInstallment, ruleKey, guessCategory, importSanity, accountBalance, cardSummary, fixInstallmentDates, suggestFatura, neutralSummary, NEUTRAL_CATEGORIES, merchantKey, entitiesOf, belongsTo, entityConfig, accountsOverview, cardsOverview, defaultEntities } = FinLib;
+        applyCategoryToSimilar, isNeutral, parseInstallment, ruleKey, guessCategory, importSanity, accountBalance, cardSummary, fixInstallmentDates, suggestFatura, neutralSummary, NEUTRAL_CATEGORIES, merchantKey, entitiesOf, belongsTo, entityConfig, accountsOverview, cardsOverview, defaultEntities, reserveValue, parseCdiSeries } = FinLib;
 
 let transactions = [];
 let editingId = null;
@@ -23,6 +23,7 @@ let categoryRules = {}; // categorias que o Dhiego ensinou: { 'Saída:padaria jo
 const DEFAULT_CONFIG = {
   salario:3200, dias:22, vr:28, vt:12, faculdade:650, celular:180, parcelasRestantes:8, cartao:800,
   lazer:400, investAlvo:300, metaReserva:10000, metaPatrim:100000, reservaAtual:2500, patrimAtual:0, metas:{},
+  reservaData:'', reservaCdi:130, cdiAnual:13.65,
   saldoInicial:0, saldoData:'', cartaoLimite:0, cartaoFecha:0, cartaoVence:0, faturasPagas:{}
 };
 let config = {...DEFAULT_CONFIG};
@@ -40,6 +41,11 @@ function ensureEntities(){
   config = {...config, contas: ents, faturasPagas: pagas};
 }
 
+function ensureReserva(){
+  if(!config.reservaData) config = {...config, reservaData: todayISO()};
+  if(!(Number(config.reservaCdi)>0)) config = {...config, reservaCdi: 130};
+}
+
 function loadLocalState(){
   try{
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY)||'null');
@@ -50,7 +56,7 @@ function loadLocalState(){
     if(saved.rules && typeof saved.rules==='object') categoryRules = saved.rules;
     if(saved.tombstones && typeof saved.tombstones==='object') tombstones = saved.tombstones;
     if(saved.configUpdatedAt) configUpdatedAt = saved.configUpdatedAt;
-    ensureEntities();
+    ensureEntities(); ensureReserva();
   }catch(e){ console.warn('Não foi possível ler os dados locais', e); }
 }
 // Cada lançamento guarda u (quando mudou) e apagar deixa uma "lápide": é isso que permite mesclar dois aparelhos.
@@ -240,17 +246,47 @@ form.addEventListener('submit', e=>{
 });
 
 // ---- Reserva ----
+// ---- CDI do Banco Central (série 12: taxa diária). Só datas vão na consulta; nada pessoal sai do aparelho. ----
+const CDI_KEY = 'meu-financeiro-cdi';
+let cdiRates = {};
+try{ cdiRates = (JSON.parse(localStorage.getItem(CDI_KEY)||'null')||{}).rates || {}; }catch(e){ cdiRates = {}; }
+const brDate = iso => iso.slice(8,10)+'/'+iso.slice(5,7)+'/'+iso.slice(0,4);
+async function refreshCdi(){
+  try{
+    const hoje = todayISO();
+    const cache = JSON.parse(localStorage.getItem(CDI_KEY)||'null');
+    const inicio = config.reservaData && config.reservaData < hoje ? config.reservaData : hoje;
+    if(cache && cache.fetchedAt===hoje && cache.from<=inicio) return;
+    const url = `https://api.bcb.gov.br/dados/serie/bcdata.sgs.12/dados?formato=json&dataInicial=${brDate(inicio)}&dataFinal=${brDate(hoje)}`;
+    const res = await fetch(url, {cache:'no-store', referrerPolicy:'no-referrer'});
+    if(!res.ok) return;
+    const novas = parseCdiSeries(await res.json());
+    if(!Object.keys(novas).length) return;
+    cdiRates = {...cdiRates, ...novas};
+    localStorage.setItem(CDI_KEY, JSON.stringify({rates:cdiRates, fetchedAt:hoje, from:inicio}));
+    render();
+  }catch(e){ /* sem internet: usa a última taxa guardada ou a taxa anual de reserva */ }
+}
+function reservaAgora(){ return reserveValue(transactions, config, todayISO(), cdiRates); }
+
 function showReservaModal(){
-  const falta = Math.max(config.metaReserva-config.reservaAtual,0);
-  const rawPct = config.metaReserva>0 ? config.reservaAtual/config.metaReserva : 0;
+  const R = reservaAgora();
+  const falta = Math.max(config.metaReserva-R.valor,0);
+  const rawPct = config.metaReserva>0 ? R.valor/config.metaReserva : 0;
   const meses = config.investAlvo>0 ? Math.ceil(falta/config.investAlvo) : null;
-  reservaModalValue.textContent = fmt(config.reservaAtual);
+  reservaModalValue.textContent = fmt(R.valor);
   reservaModalMeta.textContent = `de ${fmt(config.metaReserva)} · ${pct(Math.min(rawPct,1))} da meta`;
   reservaModalBar.style.width = `${Math.min(rawPct,1)*100}%`;
   reservaModalBar.classList.toggle('achieved',rawPct>=1);
   reservaModalExtra.textContent = falta>0
     ? (meses ? `Faltam ${fmt(falta)}. No ritmo atual (${fmt(config.investAlvo)}/mês), isso leva cerca de ${meses} ${meses===1?'mês':'meses'}.` : `Faltam ${fmt(falta)}.`)
     : 'Meta atingida 🎉';
+  const d = R.from.slice(8,10)+'/'+R.from.slice(5,7)+'/'+R.from.slice(0,4);
+  reservaModalConta.innerHTML = `<div><span>Valor informado em ${d}</span><b class="money">${fmt(R.base)}</b></div>`
+    + `<div><span>Aportes (categoria Reserva)</span><b class="money pos">+ ${fmt(R.aportes)}</b></div>`
+    + `<div><span>Resgates</span><b class="money neg">− ${fmt(R.resgates)}</b></div>`
+    + `<div><span>Rendimento (${pct(R.fator)} do CDI)</span><b class="money pos">+ ${fmt(R.rendimento)}</b></div>`
+    + `<p class="hint">CDI ${R.cdiAnual.toLocaleString('pt-BR',{maximumFractionDigits:2})}% a.a. → ${R.taxaAnual.toLocaleString('pt-BR',{maximumFractionDigits:2})}% a.a. na reserva. Valor bruto, antes do imposto de renda${R.estimado ? '; os últimos dias usam a última taxa conhecida' : ''}. Taxas do Banco Central.</p>`;
   reservaModal.showModal();
 }
 reservaCard.addEventListener('click', showReservaModal);
@@ -314,14 +350,18 @@ function fillCfgForm(){
   cfgCartao.value=config.cartao; cfgLazer.value=config.lazer; cfgInvestAlvo.value=config.investAlvo;
   cfgMetaReserva.value=config.metaReserva; cfgMetaPatrim.value=config.metaPatrim;
   cfgReservaAtual.value=config.reservaAtual; cfgPatrimAtual.value=config.patrimAtual;
+  cfgReservaData.value=config.reservaData||''; cfgReservaCdi.value=config.reservaCdi||''; cfgCdiAnual.value=config.cdiAnual||'';
   renderContasSettings();
 }
 btnSaveCfg.addEventListener('click', ()=>{
   const n = el => parseFloat(el.value)||0;
+  // trocou o valor da reserva sem mexer na data: o novo valor vale a partir de hoje
+  const reservaData = (n(cfgReservaAtual)!==config.reservaAtual && cfgReservaData.value===(config.reservaData||'')) ? todayISO() : (cfgReservaData.value||todayISO());
   config = {
     ...config, salario:n(cfgSalario), dias:n(cfgDias), vr:n(cfgVr), vt:n(cfgVt), faculdade:n(cfgFaculdade), celular:n(cfgCelular),
     parcelasRestantes:n(cfgParcelasRestantes), cartao:n(cfgCartao), lazer:n(cfgLazer), investAlvo:n(cfgInvestAlvo),
-    metaReserva:n(cfgMetaReserva), metaPatrim:n(cfgMetaPatrim), reservaAtual:n(cfgReservaAtual), patrimAtual:n(cfgPatrimAtual)
+    metaReserva:n(cfgMetaReserva), metaPatrim:n(cfgMetaPatrim), reservaAtual:n(cfgReservaAtual), patrimAtual:n(cfgPatrimAtual),
+    reservaData, reservaCdi:n(cfgReservaCdi)||130, cdiAnual:n(cfgCdiAnual)||13.65
   };
   saveLocalState(); render();
   showToast('Alterações salvas ✓');
@@ -366,7 +406,7 @@ function renderGeral(){
   kFechadaLabel.textContent = pend.length ? `A pagar (${pend.length} fatura${pend.length===1?'':'s'})` : 'Faturas fechadas';
   kFechada.textContent = pend.length ? fmt(sum(pend, p=>p.i.faltam)) : 'nada a pagar';
   kList.innerHTML = pend.map(({c,i})=>
-    `<div class="kRow"><span>${varios ? escapeHtml(c.entity.nome)+' · ' : ''}Vence ${dd(i.due)||i.key}${i.status==='vencida'?' · vencida':''}${i.pago>0?' · pago '+fmt(i.pago):''}</span><b class="money">${fmt(i.faltam)}</b><button type="button" data-paga="${escapeHtml(c.entity.id+'|'+i.key)}">Já paguei</button></div>`).join('')
+    `<div class="kRow"><span>${varios ? escapeHtml(c.entity.nome)+' · ' : ''}${i.due ? 'Vence '+dd(i.due) : 'Fatura de '+i.key.slice(5,7)+'/'+i.key.slice(0,4)}${i.status==='vencida'?' · vencida':''}${i.pago>0?' · pago '+fmt(i.pago):''}</span><b class="money">${fmt(i.faltam)}</b><button type="button" data-paga="${escapeHtml(c.entity.id+'|'+i.key)}">Já paguei</button></div>`).join('')
     + cards.slice(1).map(c=>`<div class="kRow"><span>${escapeHtml(c.entity.nome)} · aberta${c.aberta.due ? ' · vence '+dd(c.aberta.due) : ''}${c.limite>0 ? ' · livre '+fmt(Math.max(c.livre,0)) : ''}</span><b class="money">${fmt(c.aberta.total)}</b></div>`).join('');
   kLivre.textContent = card.limite>0 ? fmt(Math.max(card.livre,0)) : '—';
   kNote.textContent = card.limite>0 ? `${fmt(card.usado)} do limite de ${fmt(card.limite)} em uso: fatura aberta + faturas a pagar + ${fmt(card.parcelas)} em parcelas que ainda vão vir` : '';
@@ -389,9 +429,10 @@ function renderGeral(){
   vDespesas.textContent = fmt(despesas);
   vSaldoPlan.textContent = fmt(recursos-despesas);
 
-  const rRaw = config.metaReserva>0 ? config.reservaAtual/config.metaReserva : 0;
+  const R = reservaAgora();
+  const rRaw = config.metaReserva>0 ? R.valor/config.metaReserva : 0;
   setRing(gReservaRing, gReservaPct, rRaw);
-  gReservaInfo.textContent = `${fmt(config.reservaAtual)} de ${fmt(config.metaReserva)}`;
+  gReservaInfo.textContent = `${fmt(R.valor)} de ${fmt(config.metaReserva)}` + (R.rendimento>=0.01 ? ` · rendeu ${fmt(R.rendimento)}` : '');
   const pRaw = config.metaPatrim>0 ? config.patrimAtual/config.metaPatrim : 0;
   setRing(gPatrimRing, gPatrimPct, pRaw);
   gPatrimInfo.textContent = `${fmt(config.patrimAtual)} de ${fmt(config.metaPatrim)}`;
@@ -1091,7 +1132,7 @@ btnIosHintClose.addEventListener('click', ()=>{
 // ---- Render geral ----
 
 // ---- Sincronização entre aparelhos (criptografada; veja docs/sincronizacao.md) ----
-const APP_VERSION = 'v22'; // igual ao cache do sw.js
+const APP_VERSION = 'v23'; // igual ao cache do sw.js
 const SYNC_KEY = 'meu-financeiro-sync';
 let syncCfg = null, syncTimer = null, syncBusy = false, syncMsg = {text:'', err:false};
 function loadSyncCfg(){ try{ syncCfg = JSON.parse(localStorage.getItem(SYNC_KEY)||'null'); }catch(e){ syncCfg = null; } }
@@ -1121,7 +1162,7 @@ function getSyncState(){ return {transactions, tombstones, config, configUpdated
 async function applyMerged(merged){
   const m = FinSync.mergeStates(getSyncState(), merged); // reaplica o que você mexeu durante o envio
   transactions = [...transactions.filter(t=>String(t.id).startsWith('demo_')), ...m.transactions];
-  tombstones = m.tombstones; config = {...DEFAULT_CONFIG, ...m.config}; ensureEntities(); configUpdatedAt = m.configUpdatedAt; categoryRules = m.rules;
+  tombstones = m.tombstones; config = {...DEFAULT_CONFIG, ...m.config}; ensureEntities(); ensureReserva(); configUpdatedAt = m.configUpdatedAt; categoryRules = m.rules;
   resetSnapshots(); persistRaw(); fillCfgForm(); render();
 }
 async function runSync(){
@@ -1208,6 +1249,7 @@ function render(){
 (function init(){
   try{
     loadLocalState();
+    ensureReserva(); // também para quem ainda não tem nada salvo
     resetSnapshots();
     selectedMonth = curMonth();
     applyPrivacy(localStorage.getItem(PRIVACY_KEY)==='1');
@@ -1218,8 +1260,10 @@ function render(){
   populateFilters();
   fMes.value = selectedMonth;
   loadSyncCfg(); renderSync();
+  if(!localStorage.getItem(STORAGE_KEY) || JSON.parse(localStorage.getItem(STORAGE_KEY)||'{}').config?.reservaData!==config.reservaData) saveLocalState();
   render();
   scheduleSync();
+  refreshCdi();
   // Atalhos de URL para apresentação: ?demo carrega os dados de exemplo; &tab=lanc|plan abre a aba;
   // &privacidade oculta os valores; &tema=claro|escuro força o tema sem gravá-lo.
   const params = new URLSearchParams(location.search);

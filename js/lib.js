@@ -445,6 +445,7 @@
   const EXPENSE_RULES = [
     ['Fatura paga', /(pagamento|pgto|pagto|pag)\s*(de\s*|da\s*|do\s*)?(fatura|cartao)|fatura\s*(do\s*)?cartao|pagamento de cartao/],
     ['Transferência própria', /mesma titularidade|entre contas|conta propria|para (a )?(sua|minha) conta/],
+    ['Reserva', /cofrinho|caixinha|porquinho|reserva de emergencia|dinheiro guardado|guardar dinheiro/],
     ['Investimentos', /aplicacao|\brdb\b|\bcdb\b|\blci\b|\blca\b|tesouro|nuinvest|rico invest|xp invest|investiment|corretora|poupanca/],
     ['Reserva', /reserva de emergencia/],
     ['Lazer', /academia|smartfit|bluefit|gympass/],
@@ -463,7 +464,7 @@
     ['Salário', /salario|proventos|folha de pagamento|folha pgto/],
     ['VR', /\balelo\b|sodexo|\bticket\b|vr beneficios|\bflash\b|ben visa/],
     ['VT', /vale transporte|sptrans|riocard|bilhete unico/],
-    ['Resgate', /resgate/],
+    ['Resgate', /resgate|retirada (do |da )?(cofrinho|caixinha|porquinho)/],
     ['Transferência própria', /mesma titularidade|entre contas|conta propria/],
     ['Rendimentos', /rendimento|juros sobre|dividendo|\bjcp\b|cashback/],
     ['Transferências', /pix (recebido|de)|transferencia (recebida|de|pix)|transf(erencia)? recebid|\bted\b|\bdoc\b|deposito|\bpix\b/],
@@ -791,6 +792,53 @@
     });
   }
 
+  // ---- Reserva: valor informado + aportes − resgates + rendimento diário de um % do CDI ----
+  // cdi = { 'AAAA-MM-DD': taxa do dia (fração, ex.: 0.00050788) } da série 12 do Banco Central (dias úteis).
+  // Dia útil sem taxa dentro do período conhecido = feriado (não rende). Depois da última taxa conhecida,
+  // dias de semana usam a última taxa (ou a taxa anual de reserva, se não houver nenhuma). Valor bruto, antes do IR.
+  function isWeekday(iso) { const d = new Date(`${iso}T12:00:00`).getDay(); return d !== 0 && d !== 6; }
+  const dailyFromAnnual = (anual) => Math.pow(1 + anual / 100, 1 / 252) - 1;
+  const annualFromDaily = (diaria) => (Math.pow(1 + diaria, 252) - 1) * 100;
+  function parseCdiSeries(rows) {
+    const out = {};
+    for (const r of rows || []) {
+      const iso = parseBankDate(r && r.data);
+      const v = Number(String(r && r.valor).replace(',', '.'));
+      if (iso && Number.isFinite(v)) out[iso] = v / 100;
+    }
+    return out;
+  }
+  function reserveValue(transactions, config, refISO, cdi = {}) {
+    const base = Number(config.reservaAtual) || 0;
+    const from = config.reservaData || refISO;
+    const fator = (Number(config.reservaCdi) || 0) / 100;
+    const datas = Object.keys(cdi).sort();
+    const ultima = datas[datas.length - 1] || '';
+    const taxaReserva = ultima ? cdi[ultima] : dailyFromAnnual(Number(config.cdiAnual) || 0);
+    const eventos = new Map();
+    let aportes = 0, resgates = 0;
+    for (const t of transactions) {
+      if (!t.data || t.pago === 'Não' || t.data <= from || t.data > refISO) continue;
+      const v = Number(t.valor) || 0;
+      let delta = 0;
+      if (t.categoria === 'Reserva') delta = t.tipo === 'Entrada' ? -v : v;
+      else if (t.categoria === 'Resgate' && t.tipo === 'Entrada') delta = -v;
+      if (!delta) continue;
+      if (delta > 0) aportes += delta; else resgates -= delta;
+      eventos.set(t.data, (eventos.get(t.data) || 0) + delta);
+    }
+    let valor = base, rendimento = 0, diasUteis = 0;
+    for (let d = addDaysISO(from, 1); d <= refISO; d = addDaysISO(d, 1)) {
+      let taxa = 0;
+      if (ultima && d <= ultima) taxa = cdi[d] || 0;
+      else if (isWeekday(d)) taxa = taxaReserva;
+      if (taxa > 0 && valor > 0) { const ganho = valor * taxa * fator; valor += ganho; rendimento += ganho; diasUteis++; }
+      if (eventos.has(d)) valor += eventos.get(d); // aporte do dia rende a partir do próximo dia útil
+    }
+    const taxaHoje = taxaReserva * fator;
+    return { valor, base, from, aportes, resgates, rendimento, diasUteis, fator, cdiAnual: annualFromDaily(taxaReserva), taxaAnual: annualFromDaily(taxaHoje), estimado: !ultima || ultima < refISO };
+  }
+
   // O que NÃO conta como ganho nem gasto no mês (fatura paga, transferência própria, resgate): para mostrar e conferir.
   function neutralSummary(transactions, month) {
     const by = new Map();
@@ -906,6 +954,6 @@
     decodeBytes, parseBankDate, parseMoney, parseCSV, parseBankCSV, parseOFX,
     pdfItemsToLines, parsePdfStatement, guessCategory, guessForma, bankTransactions, markDuplicates,
     NEUTRAL_CATEGORIES, isNeutral, parseInstallment, merchantKey, ruleKey, markInternalTransfers, importSanity,
-    monthSummary, accountBalance, invoiceCycle, cardSummary, defaultEntities, entitiesOf, belongsTo, entityConfig, accountsOverview, cardsOverview, faturaKey, suggestFatura, neutralSummary, fixInstallmentDates, installmentSchedule, dataWarnings, recategorize, applyCategoryToSimilar,
+    monthSummary, accountBalance, invoiceCycle, cardSummary, parseCdiSeries, reserveValue, defaultEntities, entitiesOf, belongsTo, entityConfig, accountsOverview, cardsOverview, faturaKey, suggestFatura, neutralSummary, fixInstallmentDates, installmentSchedule, dataWarnings, recategorize, applyCategoryToSimilar,
   };
 });

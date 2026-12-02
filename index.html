@@ -276,7 +276,10 @@ if(document.readyState==='complete')ready();else window.addEventListener('load',
       <h4 class="groupTitle">Metas e saldos</h4>
       <div class="group">
         <label class="row"><span>Meta da reserva</span><i class="unit">R$</i><input type="number" id="cfgMetaReserva" inputmode="decimal" step="any"></label>
-        <label class="row"><span>Reserva: valor atual</span><i class="unit">R$</i><input type="number" id="cfgReservaAtual" inputmode="decimal" step="any"></label>
+        <label class="row"><span>Reserva: valor</span><i class="unit">R$</i><input type="number" id="cfgReservaAtual" inputmode="decimal" step="any"></label>
+        <label class="row"><span>…no fim do dia</span><input type="date" id="cfgReservaData"></label>
+        <label class="row"><span>Reserva rende (% do CDI)</span><i class="unit">%</i><input type="number" id="cfgReservaCdi" inputmode="decimal" step="any"></label>
+        <label class="row"><span>CDI anual sem internet</span><i class="unit">%</i><input type="number" id="cfgCdiAnual" inputmode="decimal" step="any"></label>
         <label class="row"><span>Meta de patrimônio</span><i class="unit">R$</i><input type="number" id="cfgMetaPatrim" inputmode="decimal" step="any"></label>
         <label class="row"><span>Patrimônio: valor atual</span><i class="unit">R$</i><input type="number" id="cfgPatrimAtual" inputmode="decimal" step="any"></label>
       </div>
@@ -430,6 +433,7 @@ if(document.readyState==='complete')ready();else window.addEventListener('load',
     <div class="reserveMeta money" id="reservaModalMeta"></div>
     <div class="bar big"><div id="reservaModalBar" style="width:0%"></div></div>
     <div class="reserveExtra money" id="reservaModalExtra"></div>
+    <div class="reserveConta" id="reservaModalConta"></div>
     <button type="button" class="btn primary" id="btnUpdateReserva">Atualizar valor</button>
   </div>
 </dialog>

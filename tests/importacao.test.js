@@ -500,3 +500,32 @@ test('com mais de um cartão, pagamento de fatura só abate a fatura se disser d
   const [k1, k2] = lib.cardsOverview(t, config, '2026-11-15');
   assert.deepEqual([k1.pendentes.length, k2.pendentes.length], [1, 0]);
 });
+
+test('reserva: aporte soma, resgate tira e o saldo rende 130% do CDI só em dia útil', () => {
+  const cdi = { '2026-11-30': 0.0005, '2026-12-01': 0.0005 }; // 2026-11-27 é sexta; 28 e 29, fim de semana
+  const t = [
+    { data: '2026-12-01', valor: 100, tipo: 'Saída', categoria: 'Reserva', forma: 'Pix' },
+    { data: '2026-12-02', valor: 50, tipo: 'Entrada', categoria: 'Resgate', forma: 'Pix' },
+    { data: '2026-12-02', valor: 999, tipo: 'Saída', categoria: 'Reserva', forma: 'Pix', pago: 'Não' }, // agendado: ainda não entrou
+    { data: '2026-11-20', valor: 777, tipo: 'Saída', categoria: 'Reserva', forma: 'Pix' }, // antes do valor informado: já está nele
+  ];
+  const r = lib.reserveValue(t, { reservaAtual: 1000, reservaData: '2026-11-27', reservaCdi: 130 }, '2026-12-02', cdi);
+  // 30/11: 1000 × 1,00065; 01/12: × 1,00065 e +100; 02/12 (sem taxa ainda: usa a última) × 1,00065 e −50
+  const esperado = ((1000 * 1.00065 * 1.00065) + 100) * 1.00065 - 50;
+  assert.equal(r.valor.toFixed(6), esperado.toFixed(6));
+  assert.deepEqual([r.aportes, r.resgates, r.diasUteis, r.estimado], [100, 50, 3, true]);
+  assert.equal(r.rendimento.toFixed(6), (esperado - 1000 - 100 + 50).toFixed(6));
+  const fds = lib.reserveValue([], { reservaAtual: 1000, reservaData: '2026-11-27', reservaCdi: 130 }, '2026-11-29', cdi);
+  assert.equal(fds.valor, 1000); // sábado e domingo não rendem
+  const feriado = lib.reserveValue([], { reservaAtual: 1000, reservaData: '2026-11-27', reservaCdi: 130 }, '2026-12-01', { '2026-12-01': 0.0005 });
+  assert.equal(feriado.diasUteis, 1); // 30/11 sem taxa dentro do período conhecido = feriado
+});
+
+test('reserva: sem taxas do Banco Central usa a taxa anual de reserva; categoria e série do BC', () => {
+  const r = lib.reserveValue([], { reservaAtual: 1000, reservaData: '2026-11-27', reservaCdi: 100, cdiAnual: 12 }, '2026-12-04');
+  assert.ok(r.valor > 1000 && r.valor < 1003);
+  assert.equal(r.diasUteis, 5);
+  assert.deepEqual(lib.parseCdiSeries([{ data: '01/12/2026', valor: '0.050788' }]), { '2026-12-01': 0.00050788 });
+  assert.equal(lib.guessCategory('Aplicação no Cofrinho', 'Saída'), 'Reserva');
+  assert.equal(lib.guessCategory('Retirada do cofrinho', 'Entrada'), 'Resgate');
+});

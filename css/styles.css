@@ -412,3 +412,7 @@ html.splash-skip .splash{display:none;}
 .splashSub{font-size:.88rem;color:#9a9aa2;}
 @media (prefers-reduced-motion:reduce){.splash{display:none;}}
 html:has(#splash){overflow:hidden;}
+
+.reserveConta{display:grid;gap:8px;margin:14px 0 4px;text-align:left;font-size:.88rem;}
+.reserveConta>div{display:flex;justify-content:space-between;gap:10px;padding-bottom:6px;border-bottom:1px solid var(--line);}
+.reserveConta span{color:var(--muted);}
