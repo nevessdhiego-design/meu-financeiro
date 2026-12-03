@@ -294,8 +294,12 @@ async function refreshCdi(){
   try{
     const hoje = todayISO();
     const cache = JSON.parse(localStorage.getItem(CDI_KEY)||'null');
-    const datas = cofresOf(config).map(c=>c.data).filter(Boolean).sort();
-    const inicio = datas[0] && datas[0] < hoje ? datas[0] : hoje;
+    // Pede pelo menos os últimos 10 dias: a taxa de hoje só sai no dia seguinte, e um intervalo sem taxa nenhuma
+    // volta como erro (404); assim sempre vem a última taxa publicada, em vez da estimativa anual.
+    const d10 = new Date(); d10.setDate(d10.getDate()-10);
+    const dezDias = `${d10.getFullYear()}-${pad2(d10.getMonth()+1)}-${pad2(d10.getDate())}`;
+    const datas = [...cofresOf(config).map(c=>c.data).filter(Boolean), dezDias].sort();
+    const inicio = datas[0] < hoje ? datas[0] : hoje;
     if(cache && cache.fetchedAt===hoje && cache.from<=inicio) return;
     const url = `https://api.bcb.gov.br/dados/serie/bcdata.sgs.12/dados?formato=json&dataInicial=${brDate(inicio)}&dataFinal=${brDate(hoje)}`;
     const res = await fetch(url, {cache:'no-store', referrerPolicy:'no-referrer'});
@@ -531,9 +535,12 @@ function renderGeral(){
   cPill.textContent = a0.configurado ? '' : 'Informe o saldo atual em Planejar → Contas e cartões';
   const vrs = benefitsOverview(transactions, config, hoje);
   const temVr = vrs.length>0;
-  // Com o VR cadastrado, o que entra e sai nele não aparece na conta.
-  cEntradas.textContent = fmt(S.entradas - (temVr ? S.entradasBeneficio : 0));
-  cSaidas.textContent = fmt(S.saidas - S.noCartao - (temVr ? S.noBeneficio : 0));
+  // O que de fato entrou e saiu da conta no mês (inclui fatura paga, dinheiro guardado e transferências),
+  // para bater com a variação do saldo. Gasto de verdade fica no Resultado do mês.
+  const entsAll = entitiesOf(config);
+  const movConta = monthList.filter(t=>t.pago!=='Não' && kindOf(t, entsAll)==='conta');
+  cEntradas.textContent = fmt(sum(movConta, t=>t.tipo==='Entrada' ? (Number(t.valor)||0) : 0));
+  cSaidas.textContent = fmt(sum(movConta, t=>t.tipo==='Saída' ? (Number(t.valor)||0) : 0));
   cList.innerHTML = accs.slice(1).map(a=>`<div class="kRow"><span>${escapeHtml(a.entity.nome)}</span><b class="money">${a.configurado ? fmt(a.saldo) : '—'}</b></div>`).join('');
   cNote.textContent = '';
 
@@ -898,7 +905,9 @@ function renderParcelas(){
   const sch = installmentSchedule(transactions, curMonth(), 6, false, curMonth());
   const cel = celularRestantes();
   const linhas = [];
-  if(config.celular>0) linhas.push(`<div><span>Celular · ${cel ? `${cel} restante${cel===1?'':'s'}` : 'quitado'}</span><b class="money">${cel ? fmt(config.celular)+'/mês' : '—'}</b></div>`);
+  // Se a parcela do celular já vem na fatura (categoria Celular com "n/total"), não repete a linha manual.
+  const celularNaFatura = transactions.some(t=>t.categoria==='Celular' && t.tipo==='Saída' && parseInstallment(t.descricao));
+  if(config.celular>0 && !celularNaFatura) linhas.push(`<div><span>Celular · ${cel ? `${cel} restante${cel===1?'':'s'}` : 'quitado'}</span><b class="money">${cel ? fmt(config.celular)+'/mês' : '—'}</b></div>`);
   sch.itens.slice(0,3).forEach(i=>linhas.push(`<div><span>${escapeHtml(i.descricao.replace(/\s*\d{1,2}\s*\/\s*\d{1,2}\s*$/,''))} · ${i.restantes} restante${i.restantes===1?'':'s'}</span><b class="money">${fmt(i.valor)}/mês</b></div>`));
   if(sch.itens.length>3) linhas.push(`<div><span>e mais ${sch.itens.length-3} compra(s) parcelada(s)</span><b class="money">${fmt(sch.total)} no total</b></div>`);
   parcelasPanel.hidden = !linhas.length;
@@ -1301,7 +1310,7 @@ btnIosHintClose.addEventListener('click', ()=>{
 // ---- Render geral ----
 
 // ---- Sincronização entre aparelhos (criptografada; veja docs/sincronizacao.md) ----
-const APP_VERSION = 'v29'; // igual ao cache do sw.js
+const APP_VERSION = 'v30'; // igual ao cache do sw.js
 const SYNC_KEY = 'meu-financeiro-sync';
 let syncCfg = null, syncTimer = null, syncBusy = false, syncMsg = {text:'', err:false};
 function loadSyncCfg(){ try{ syncCfg = JSON.parse(localStorage.getItem(SYNC_KEY)||'null'); }catch(e){ syncCfg = null; } }

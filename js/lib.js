@@ -555,7 +555,7 @@
     const batches = new Map();
     for (const t of transactions) {
       const m = /^tx_(\d+)_/.exec(String(t.id));
-      if (!m || t.forma !== 'Crédito' || t.tipo !== 'Saída' || !t.data) continue;
+      if (!m || t.forma !== 'Crédito' || t.tipo !== 'Saída' || !t.data || t.parcelaDe) continue; // parcela lançada à mão já tem a data certa
       if (!batches.has(m[1])) batches.set(m[1], []);
       batches.get(m[1]).push(t);
     }
