@@ -416,3 +416,16 @@ html:has(#splash){overflow:hidden;}
 .reserveConta{display:grid;gap:8px;margin:14px 0 4px;text-align:left;font-size:.88rem;}
 .reserveConta>div{display:flex;justify-content:space-between;gap:10px;padding-bottom:6px;border-bottom:1px solid var(--line);}
 .reserveConta span{color:var(--muted);}
+
+/* ---- Cartão benefício (VR) e investimentos ---- */
+.hero.vr{background:linear-gradient(150deg,#13493a,#1f6f57);}
+.hero.invest{background:linear-gradient(150deg,#123247,#1d5a78);}
+.hero[hidden],.kv div[hidden],.seg button[hidden]{display:none;}
+.vrGrid{position:relative;z-index:2;display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:8px;margin:10px 0 2px;}
+.vrGrid div{padding:10px 12px;border-radius:14px;background:rgba(255,255,255,.12);min-width:0;}
+.vrGrid small{display:block;font-size:.74rem;opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.vrGrid b{display:block;margin-top:2px;font-size:1.15rem;font-weight:750;letter-spacing:-.01em;}
+.heroBtn{position:relative;z-index:2;margin-top:12px;padding:6px 14px;border-radius:999px;background:rgba(255,255,255,.16);color:#fff;font-size:.78rem;font-weight:700;}
+.heroBtn:hover{background:rgba(255,255,255,.24);}
+.addRow{flex-wrap:wrap;}
+#reservaModalConta .groupTitle{margin:14px 0 4px;}

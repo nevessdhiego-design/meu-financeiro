@@ -3,7 +3,7 @@
 const { fmt, pct, escapeHtml, pad2, todayISO, curMonth, shiftMonth, monthLabel, monthShort, normalizeImportText,
         parseImportNumber, parseImportDate, monthlyTotals, matchesSearch, backupStatus,
         dayLabel, groupByDay, categoryTotals, monthSummary, installmentSchedule, dataWarnings, recategorize,
-        applyCategoryToSimilar, isNeutral, parseInstallment, ruleKey, guessCategory, importSanity, accountBalance, cardSummary, fixInstallmentDates, suggestFatura, neutralSummary, NEUTRAL_CATEGORIES, merchantKey, entitiesOf, belongsTo, entityConfig, accountsOverview, cardsOverview, defaultEntities, reserveValue, parseCdiSeries } = FinLib;
+        applyCategoryToSimilar, isNeutral, parseInstallment, ruleKey, guessCategory, importSanity, accountBalance, cardSummary, fixInstallmentDates, suggestFatura, neutralSummary, NEUTRAL_CATEGORIES, merchantKey, entitiesOf, belongsTo, entityConfig, accountsOverview, cardsOverview, defaultEntities, reserveValue, parseCdiSeries, benefitsOverview, entityLabel, kindOf } = FinLib;
 
 let transactions = [];
 let editingId = null;
@@ -14,7 +14,7 @@ let pendingRestore = null;
 let firstUseMonthValue = null; // mantido só para compatibilidade com backups antigos
 let selectedMonth = curMonth();
 let tipoFilter = '';
-let viewFilter = ''; // '', 'conta' ou 'cartao'
+let viewFilter = ''; // '', 'conta', 'cartao', 'beneficio' ou 'neutros'
 let tombstones = {}; // lançamentos apagados (para a sincronização saber que foram apagados)
 let configUpdatedAt = 0;
 let categoryRules = {}; // categorias que o Dhiego ensinou: { 'Saída:padaria joao': 'Alimentação' }
@@ -156,11 +156,11 @@ desc.addEventListener('input', ()=>{
 
 // ---- Conta ou cartão do lançamento ----
 function fillContaSelect(conta, cartao){
-  const ents = entitiesOf(config), credit = forma.value==='Crédito';
-  const peers = ents.filter(e=>e.tipo===(credit ? 'cartao' : 'conta'));
+  const ents = entitiesOf(config), kind = kindOf({forma:forma.value}, ents);
+  const peers = ents.filter(e=>e.tipo===kind);
   rowConta.hidden = peers.length<2;
-  lbConta.textContent = credit ? 'Cartão' : 'Conta';
-  contaSel.innerHTML = peers.map(e=>`<option value="${escapeHtml(e.id)}">${escapeHtml(e.nome)}</option>`).join('');
+  lbConta.textContent = kind==='cartao' ? 'Cartão' : kind==='beneficio' ? 'Saldo do benefício' : 'Conta';
+  contaSel.innerHTML = peers.map(e=>`<option value="${escapeHtml(e.id)}">${escapeHtml(entityLabel(e))}</option>`).join('');
   contaSel.value = peers.some(p=>p.id===conta) ? conta : peers[0].id;
   const cards = ents.filter(e=>e.tipo==='cartao');
   rowCartaoFatura.hidden = !(categoria.value==='Fatura paga' && cards.length>1);
@@ -268,6 +268,7 @@ async function refreshCdi(){
   }catch(e){ /* sem internet: usa a última taxa guardada ou a taxa anual de reserva */ }
 }
 function reservaAgora(){ return reserveValue(transactions, config, todayISO(), cdiRates); }
+const dd2 = iso => iso.slice(8,10)+'/'+iso.slice(5,7);
 
 function showReservaModal(){
   const R = reservaAgora();
@@ -283,13 +284,19 @@ function showReservaModal(){
     : 'Meta atingida 🎉';
   const d = R.from.slice(8,10)+'/'+R.from.slice(5,7)+'/'+R.from.slice(0,4);
   reservaModalConta.innerHTML = `<div><span>Valor informado em ${d}</span><b class="money">${fmt(R.base)}</b></div>`
-    + `<div><span>Aportes (categoria Reserva)</span><b class="money pos">+ ${fmt(R.aportes)}</b></div>`
+    + `<div><span>Aportes (Reserva e Investimentos)</span><b class="money pos">+ ${fmt(R.aportes)}</b></div>`
     + `<div><span>Resgates</span><b class="money neg">− ${fmt(R.resgates)}</b></div>`
     + `<div><span>Rendimento (${pct(R.fator)} do CDI)</span><b class="money pos">+ ${fmt(R.rendimento)}</b></div>`
-    + `<p class="hint">CDI ${R.cdiAnual.toLocaleString('pt-BR',{maximumFractionDigits:2})}% a.a. → ${R.taxaAnual.toLocaleString('pt-BR',{maximumFractionDigits:2})}% a.a. na reserva. Valor bruto, antes do imposto de renda${R.estimado ? '; os últimos dias usam a última taxa conhecida' : ''}. Taxas do Banco Central.</p>`;
+    + `<p class="hint">CDI ${R.cdiAnual.toLocaleString('pt-BR',{maximumFractionDigits:2})}% a.a. → ${R.taxaAnual.toLocaleString('pt-BR',{maximumFractionDigits:2})}% a.a. na reserva. Valor bruto, antes do imposto de renda${R.estimado ? '; os últimos dias usam a última taxa conhecida' : ''}. Taxas do Banco Central.</p>`
+    + (R.itens.length ? `<h4 class="groupTitle">Lançamentos que entraram</h4>` + R.itens.slice(0,8).map(x=>
+        `<div><span>${dd2(x.data)} · ${escapeHtml(x.descricao||'')}</span><b class="money ${x.delta>0?'pos':'neg'}">${x.delta>0?'+':'−'} ${fmt(Math.abs(x.delta))}</b></div>`).join('')
+        + (R.itens.length>8 ? `<p class="hint">e mais ${R.itens.length-8}.</p>` : '') : '')
+    + (R.antes ? `<p class="hint">${R.antes} lançamento(s) de Reserva ou Investimentos antes de ${d} não entram: o valor informado já os inclui. Se não incluía, troque a data do valor em Planejar.</p>` : '')
+    + `<p class="hint">Para somar aqui, lance uma <b>saída</b> com a categoria <b>Reserva</b> ou <b>Investimentos</b>. Para tirar, uma entrada com <b>Resgate</b>.</p>`;
   reservaModal.showModal();
 }
 reservaCard.addEventListener('click', showReservaModal);
+btnInvestDetalhes.addEventListener('click', showReservaModal);
 btnCloseReserva.addEventListener('click', ()=>reservaModal.close());
 btnUpdateReserva.addEventListener('click', ()=>{
   reservaModal.close();
@@ -305,31 +312,39 @@ function renderContasSettings(){
   contasList.innerHTML = ents.map(e=>{
     const same = ents.filter(x=>x.tipo===e.tipo).length;
     const id = escapeHtml(e.id);
-    const campos = e.tipo==='conta'
-      ? `<label class="row"><span>Saldo</span><i class="unit">R$</i><input type="number" step="any" inputmode="decimal" data-id="${id}" data-f="saldoInicial" value="${e.saldoInicial||''}"></label>`
-        + `<label class="row"><span>…no fim do dia</span><input type="date" data-id="${id}" data-f="saldoData" value="${escapeHtml(e.saldoData||'')}"></label>`
-      : `<label class="row"><span>Limite</span><i class="unit">R$</i><input type="number" step="any" inputmode="decimal" data-id="${id}" data-f="limite" value="${e.limite||''}"></label>`
+    const saldo = `<label class="row"><span>Saldo</span><i class="unit">R$</i><input type="number" step="any" inputmode="decimal" data-id="${id}" data-f="saldoInicial" value="${e.saldoInicial||''}"></label>`
+        + `<label class="row"><span>Data deste saldo</span><input type="date" data-id="${id}" data-f="saldoData" value="${escapeHtml(e.saldoData||'')}"></label>`;
+    const campos = e.tipo==='cartao'
+      ? `<label class="row"><span>Limite</span><i class="unit">R$</i><input type="number" step="any" inputmode="decimal" data-id="${id}" data-f="limite" value="${e.limite||''}"></label>`
         + `<label class="row"><span>Fatura fecha no dia</span><input type="number" min="1" max="31" inputmode="numeric" data-id="${id}" data-f="fecha" value="${e.fecha||''}"></label>`
-        + `<label class="row"><span>Fatura vence no dia</span><input type="number" min="1" max="31" inputmode="numeric" data-id="${id}" data-f="vence" value="${e.vence||''}"></label>`;
-    return `<h4 class="groupTitle">${e.tipo==='conta'?'Conta':'Cartão'}</h4><div class="group">`
-      + `<label class="row"><span>Nome</span><input type="text" data-id="${id}" data-f="nome" value="${escapeHtml(e.nome)}" autocomplete="off"></label>${campos}`
-      + (same>1 ? `<button type="button" class="row action danger" data-del="${id}"><span>Remover ${escapeHtml(e.nome)}</span></button>` : '') + '</div>';
+        + `<label class="row"><span>Fatura vence no dia</span><input type="number" min="1" max="31" inputmode="numeric" data-id="${id}" data-f="vence" value="${e.vence||''}"></label>`
+      : saldo;
+    const titulo = e.tipo==='conta' ? 'Conta' : e.tipo==='cartao' ? 'Cartão de crédito' : `Benefício · ${escapeHtml(e.grupo||'VR')}`;
+    const grupo = e.tipo==='beneficio' ? `<label class="row"><span>Cartão benefício</span><input type="text" data-id="${id}" data-f="grupo" value="${escapeHtml(e.grupo||'')}" autocomplete="off"></label>` : '';
+    return `<h4 class="groupTitle">${titulo}</h4><div class="group">${grupo}`
+      + `<label class="row"><span>${e.tipo==='beneficio'?'Nome do saldo':'Nome'}</span><input type="text" data-id="${id}" data-f="nome" value="${escapeHtml(e.nome)}" autocomplete="off"></label>${campos}`
+      + (same>1 || e.tipo==='beneficio' ? `<button type="button" class="row action danger" data-del="${id}"><span>Remover ${escapeHtml(entityLabel(e))}</span></button>` : '') + '</div>';
   }).join('');
+  btnAddBeneficio.textContent = ents.some(e=>e.tipo==='beneficio') ? '+ Saldo no benefício' : '+ VR (3 saldos)';
 }
 contasList.addEventListener('change', e=>{
   const inp = e.target.closest('input[data-f]'); if(!inp) return;
   const f = inp.dataset.f; let v = inp.value;
-  if(f==='nome'){ v = v.trim(); if(!v){ renderContasSettings(); return; } }
+  if(f==='nome' || f==='grupo'){ v = v.trim(); if(!v){ renderContasSettings(); return; } }
   else if(f==='saldoData'){ v = v||''; }
   else if(f==='fecha' || f==='vence'){ v = Math.min(Math.max(Math.round(parseFloat(v)||0),0),31); }
   else v = parseFloat(v)||0;
-  config = {...config, contas: entitiesOf(config).map(x=>x.id===inp.dataset.id ? {...x, [f]:v} : x)};
+  // Saldo ou data mudou: guarda o momento, para o que for lançado depois, no mesmo dia, também contar.
+  const extra = (f==='saldoInicial' || f==='saldoData') ? {saldoEm: Date.now()} : {};
+  config = {...config, contas: entitiesOf(config).map(x=>x.id===inp.dataset.id ? {...x, [f]:v, ...extra} : x)};
   saveLocalState(); render();
+  if(f==='grupo') renderContasSettings();
 });
 contasList.addEventListener('click', e=>{
   const b = e.target.closest('button[data-del]'); if(!b) return;
   const ent = entitiesOf(config).find(x=>x.id===b.dataset.del); if(!ent) return;
-  if(!window.confirm(`Remover "${ent.nome}"? Os lançamentos dela passam para a primeira ${ent.tipo==='cartao'?'cartão':'conta'} da lista.`)) return;
+  const destino = ent.tipo==='cartao' ? 'o primeiro cartão da lista' : ent.tipo==='conta' ? 'a primeira conta da lista' : 'o primeiro saldo do benefício (ou a conta, se não sobrar nenhum)';
+  if(!window.confirm(`Remover "${entityLabel(ent)}"? Os lançamentos dele passam para ${destino}.`)) return;
   config = {...config, contas: entitiesOf(config).filter(x=>x.id!==ent.id)};
   saveLocalState(); renderContasSettings(); render();
 });
@@ -343,6 +358,15 @@ function addEntity(tipo){
 }
 btnAddConta.addEventListener('click', ()=>addEntity('conta'));
 btnAddCartao.addEventListener('click', ()=>addEntity('cartao'));
+// Cartão benefício: na primeira vez cria o VR com 3 saldos separados (nomes editáveis); depois, um saldo a mais.
+btnAddBeneficio.addEventListener('click', ()=>{
+  const ents = entitiesOf(config), vrs = ents.filter(e=>e.tipo==='beneficio');
+  const novo = nome => ({id:'b_'+Math.random().toString(36).slice(2,8), nome, tipo:'beneficio', grupo: vrs[0]?.grupo || 'VR', saldoInicial:0, saldoData:''});
+  const novos = vrs.length ? [novo(`Saldo ${vrs.length+1}`)] : ['Refeição','Alimentação','Mobilidade'].map(novo);
+  config = {...config, contas:[...ents, ...novos]};
+  saveLocalState(); renderContasSettings(); render();
+  showToast(vrs.length ? 'Saldo adicionado ✓' : 'VR criado com 3 saldos ✓ · ajuste os nomes e informe cada saldo');
+});
 
 function fillCfgForm(){
   cfgSalario.value=config.salario; cfgDias.value=config.dias; cfgVr.value=config.vr; cfgVt.value=config.vt;
@@ -357,11 +381,13 @@ btnSaveCfg.addEventListener('click', ()=>{
   const n = el => parseFloat(el.value)||0;
   // trocou o valor da reserva sem mexer na data: o novo valor vale a partir de hoje
   const reservaData = (n(cfgReservaAtual)!==config.reservaAtual && cfgReservaData.value===(config.reservaData||'')) ? todayISO() : (cfgReservaData.value||todayISO());
+  // Valor ou data da reserva mudou: guarda o momento; o que for lançado depois, mesmo hoje, soma.
+  const reservaEm = (n(cfgReservaAtual)!==config.reservaAtual || reservaData!==config.reservaData) ? Date.now() : (config.reservaEm||0);
   config = {
     ...config, salario:n(cfgSalario), dias:n(cfgDias), vr:n(cfgVr), vt:n(cfgVt), faculdade:n(cfgFaculdade), celular:n(cfgCelular),
     parcelasRestantes:n(cfgParcelasRestantes), cartao:n(cfgCartao), lazer:n(cfgLazer), investAlvo:n(cfgInvestAlvo),
     metaReserva:n(cfgMetaReserva), metaPatrim:n(cfgMetaPatrim), reservaAtual:n(cfgReservaAtual), patrimAtual:n(cfgPatrimAtual),
-    reservaData, reservaCdi:n(cfgReservaCdi)||130, cdiAnual:n(cfgCdiAnual)||13.65
+    reservaData, reservaEm, reservaCdi:n(cfgReservaCdi)||130, cdiAnual:n(cfgCdiAnual)||13.65
   };
   saveLocalState(); render();
   showToast('Alterações salvas ✓');
@@ -387,8 +413,11 @@ function renderGeral(){
   cLabel.textContent = accs.length>1 ? `Conta · ${a0.entity.nome}` : 'Conta';
   cSaldo.textContent = a0.configurado ? fmt(a0.saldo) : '—';
   cPill.textContent = a0.configurado ? '' : 'Informe o saldo atual em Planejar → Contas e cartões';
-  cEntradas.textContent = fmt(S.entradas);
-  cSaidas.textContent = fmt(S.saidas - S.noCartao);
+  const vrs = benefitsOverview(transactions, config, hoje);
+  const temVr = vrs.length>0;
+  // Com o VR cadastrado, o que entra e sai nele não aparece na conta.
+  cEntradas.textContent = fmt(S.entradas - (temVr ? S.entradasBeneficio : 0));
+  cSaidas.textContent = fmt(S.saidas - S.noCartao - (temVr ? S.noBeneficio : 0));
   cList.innerHTML = accs.slice(1).map(a=>`<div class="kRow"><span>${escapeHtml(a.entity.nome)}</span><b class="money">${a.configurado ? fmt(a.saldo) : '—'}</b></div>`).join('');
   cNote.textContent = (accs.length>1 ? 'Entradas e saídas somam todas as contas. ' : '') + (S.faturasPagas ? `Pagou de fatura neste mês: ${fmt(S.faturasPagas)} (já contado nas compras do cartão)` : '');
 
@@ -411,11 +440,34 @@ function renderGeral(){
   kLivre.textContent = card.limite>0 ? fmt(Math.max(card.livre,0)) : '—';
   kNote.textContent = card.limite>0 ? `${fmt(card.usado)} do limite de ${fmt(card.limite)} em uso: fatura aberta + faturas a pagar + ${fmt(card.parcelas)} em parcelas que ainda vão vir` : '';
 
-  // 3) Resultado do mês: tudo que foi gasto, na conta ou no cartão
+  // 3) Cartão benefício (VR): cada saldo separado
+  vrCard.hidden = !temVr;
+  if(temVr){
+    bLabel.textContent = vrs.length===1 ? vrs[0].grupo : 'Benefícios';
+    bList.innerHTML = vrs.map(g=>g.saldos.map(w=>
+      `<div><small>${vrs.length>1 ? escapeHtml(g.grupo)+' · ' : ''}${escapeHtml(w.entity.nome)}</small><b class="money">${w.configurado ? fmt(w.saldo) : '—'}</b></div>`).join('')).join('');
+    bEntradas.textContent = fmt(S.entradasBeneficio); bSaidas.textContent = fmt(S.noBeneficio);
+    const semSaldo = vrs.some(g=>g.saldos.some(w=>!w.configurado));
+    bNote.textContent = semSaldo ? 'Informe cada saldo em Planejar → Contas e cartões. ' : '';
+    bNote.textContent += 'Lance os gastos do VR com a forma "Benefício" e escolha o saldo.';
+  }
+
+  // 4) Investimentos: o cofrinho, com aportes e rendimento pelo CDI
+  const R = reservaAgora();
+  iValor.textContent = fmt(R.valor);
+  iPill.textContent = R.fator>0 ? `Rende ${pct(R.fator)} do CDI · ~${R.taxaAnual.toLocaleString('pt-BR',{maximumFractionDigits:1})}% a.a.` : '';
+  const aportesMes = sum(R.itens.filter(x=>x.data.startsWith(selectedMonth)), x=>x.delta);
+  iAportes.textContent = fmt(aportesMes);
+  iRendeu.textContent = fmt(R.rendimento);
+  iRendeuLabel.textContent = `Rendeu desde ${dd(R.from)}`;
+
+  // 5) Resultado do mês: tudo que foi gasto, na conta, no cartão ou no VR
   heroMonth.textContent = monthLabel(selectedMonth);
   hSaldo.textContent = fmt(S.resultado);
   hEntradas.textContent = fmt(S.entradas); hSaidas.textContent = fmt(S.saidas);
-  hSaidasConta.textContent = fmt(S.saidas - S.noCartao); hSaidasCartao.textContent = fmt(S.noCartao);
+  hSaidasConta.textContent = fmt(S.saidas - S.noCartao - (temVr ? S.noBeneficio : 0)); hSaidasCartao.textContent = fmt(S.noCartao);
+  hVrRow.hidden = !temVr; hSaidasVr.textContent = fmt(S.noBeneficio);
+  hSaidasLabel.textContent = temVr ? 'Saídas (conta + cartão + VR)' : 'Saídas (conta + cartão)';
   const neutros = neutralSummary(transactions, selectedMonth);
   neutrosNote.hidden = !neutros.length;
   neutrosNote.innerHTML = neutros.length ? `Não contam como gasto nem ganho: ${neutros.map(n=>`${escapeHtml(n.categoria)} <span class="money">${fmt(n.total)}</span> (${n.n})`).join(' · ')}. <button type="button" id="btnVerNeutros">Ver</button>` : '';
@@ -429,7 +481,6 @@ function renderGeral(){
   vDespesas.textContent = fmt(despesas);
   vSaldoPlan.textContent = fmt(recursos-despesas);
 
-  const R = reservaAgora();
   const rRaw = config.metaReserva>0 ? R.valor/config.metaReserva : 0;
   setRing(gReservaRing, gReservaPct, rRaw);
   gReservaInfo.textContent = `${fmt(R.valor)} de ${fmt(config.metaReserva)}` + (R.rendimento>=0.01 ? ` · rendeu ${fmt(R.rendimento)}` : '');
@@ -522,7 +573,10 @@ function populateFilters(){
   if(months.includes(curMes)) fMes.value = curMes;
   const ents = entitiesOf(config), curConta = fConta.value;
   fConta.hidden = ents.length<=2;
-  fConta.innerHTML = '<option value="">Todas as contas</option>' + ents.map(e=>`<option value="${escapeHtml(e.id)}">${escapeHtml(e.nome)}</option>`).join('');
+  fConta.innerHTML = '<option value="">Todas as contas</option>' + ents.map(e=>`<option value="${escapeHtml(e.id)}">${escapeHtml(entityLabel(e))}</option>`).join('');
+  const temVr = ents.some(e=>e.tipo==='beneficio');
+  chipVr.hidden = !temVr;
+  if(!temVr && viewFilter==='beneficio'){ viewFilter = ''; viewChips.querySelectorAll('button').forEach(x=>x.classList.toggle('on', x.dataset.v==='')); }
   if(ents.some(e=>e.id===curConta)) fConta.value = curConta;
   const cats = [...new Set(transactions.map(t=>t.categoria).filter(Boolean))].sort();
   const curCat = fCategoria.value;
@@ -530,12 +584,13 @@ function populateFilters(){
   if(cats.includes(curCat)) fCategoria.value = curCat;
 }
 function filteredList(){
+  const ents = entitiesOf(config);
   return transactions.filter(t=>
     (!fMes.value || (t.data||'').startsWith(fMes.value)) &&
     (!fCategoria.value || t.categoria===fCategoria.value) &&
     (!tipoFilter || t.tipo===tipoFilter) &&
     (!fConta.value || belongsTo(t, entitiesOf(config).find(e=>e.id===fConta.value) || {tipo:'conta',id:''}, entitiesOf(config))) &&
-    (!viewFilter || (viewFilter==='neutros' ? isNeutral(t) : viewFilter==='cartao' ? t.forma==='Crédito' : t.forma!=='Crédito')) &&
+    (!viewFilter || (viewFilter==='neutros' ? isNeutral(t) : kindOf(t, ents)===viewFilter)) &&
     matchesSearch(t, fBusca.value)
   );
 }
@@ -570,13 +625,14 @@ function renderLancamentos(){
     if(viewFilter==='conta' || viewFilter==='neutros' || !isNeutral(t)){ if(t.tipo==='Entrada') entradas += v; else saidas += v; }
     if(t.pago==='Não') naoPago++;
   }
-  const rotulos = viewFilter==='neutros' ? ['Saldo destes itens','Entrou','Saiu'] : viewFilter==='cartao' ? ['Fatura (compras − estornos)','Estornos','Compras'] : viewFilter==='conta' ? ['Movimento da conta','Entrou','Saiu'] : ['Resultado','Entradas','Saídas'];
+  const rotulos = viewFilter==='neutros' ? ['Saldo destes itens','Entrou','Saiu'] : viewFilter==='cartao' ? ['Fatura (compras − estornos)','Estornos','Compras'] : viewFilter==='conta' ? ['Movimento da conta','Entrou','Saiu'] : viewFilter==='beneficio' ? ['Movimento do VR','Recebido','Gasto'] : ['Resultado','Entradas','Saídas'];
   lbSaldo.textContent = rotulos[0]; lbEntradas.textContent = rotulos[1]; lbSaidas.textContent = rotulos[2];
   vSaldo.textContent = fmt(viewFilter==='cartao' ? saidas-entradas : entradas-saidas);
   vEntradas.textContent = fmt(entradas); vSaidas.textContent = fmt(saidas);
   viewNote.hidden = !viewFilter;
   viewNote.textContent = viewFilter==='neutros' ? 'Pagamento de fatura, transferência entre contas suas e resgate: não entram em gastos nem ganhos. Se algum não deveria estar aqui, toque nele e troque a categoria.' : viewFilter==='cartao' ? 'Só compras no crédito. O pagamento da fatura aparece na visão Conta.'
-    : viewFilter==='conta' ? 'Só o que entrou e saiu da conta (débito, Pix, dinheiro…). Compras no crédito aparecem na visão Cartão.' : '';
+    : viewFilter==='conta' ? 'Só o que entrou e saiu da conta (débito, Pix, dinheiro…). Compras no crédito aparecem na visão Cartão.'
+    : viewFilter==='beneficio' ? 'Só o que foi pago ou recebido no cartão benefício (forma "Benefício").' : '';
   pendMsg.hidden = naoPago===0;
   if(naoPago>0) pendMsg.innerHTML = `<b>${naoPago}</b> lançamento${naoPago===1?'':'s'} marcado${naoPago===1?'':'s'} como "Não pago"`;
 
@@ -940,7 +996,7 @@ function readXlsx(buf){
 function fillImportConta(){
   const ents = entitiesOf(config);
   importContaRow.hidden = ents.length<=2;
-  importConta.innerHTML = ents.map(e=>`<option value="${escapeHtml(e.id)}">${escapeHtml(e.nome)} (${e.tipo==='cartao'?'cartão':'conta'})</option>`).join('');
+  importConta.innerHTML = ents.map(e=>`<option value="${escapeHtml(e.id)}">${escapeHtml(entityLabel(e))} (${e.tipo==='cartao'?'cartão':e.tipo==='beneficio'?'benefício':'conta'})</option>`).join('');
   const first = ents.find(e=>e.tipo===(importCard.checked ? 'cartao' : 'conta'));
   importConta.value = first.id;
 }
@@ -967,7 +1023,7 @@ function buildImportList(){
     const tag = importFaturaMes.value;
     if(tag) tagged = list.map(t=>({...t, fatura:tag}));
   }
-  if(importSource.kind==='bank' && !importContaRow.hidden){ const ent = importEntity(); tagged = tagged.map(t=>({...t, conta:ent.id})); }
+  if(importSource.kind==='bank' && !importContaRow.hidden){ const ent = importEntity(); tagged = tagged.map(t=>({...t, conta:ent.id, ...(ent.tipo==='beneficio' ? {forma:'Benefício'} : {})})); }
   return markDuplicates(transactions, tagged);
 }
 function renderImportPreview(){
@@ -1132,7 +1188,7 @@ btnIosHintClose.addEventListener('click', ()=>{
 // ---- Render geral ----
 
 // ---- Sincronização entre aparelhos (criptografada; veja docs/sincronizacao.md) ----
-const APP_VERSION = 'v23'; // igual ao cache do sw.js
+const APP_VERSION = 'v24'; // igual ao cache do sw.js
 const SYNC_KEY = 'meu-financeiro-sync';
 let syncCfg = null, syncTimer = null, syncBusy = false, syncMsg = {text:'', err:false};
 function loadSyncCfg(){ try{ syncCfg = JSON.parse(localStorage.getItem(SYNC_KEY)||'null'); }catch(e){ syncCfg = null; } }

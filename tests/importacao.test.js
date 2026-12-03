@@ -529,3 +529,52 @@ test('reserva: sem taxas do Banco Central usa a taxa anual de reserva; categoria
   assert.equal(lib.guessCategory('Aplicação no Cofrinho', 'Saída'), 'Reserva');
   assert.equal(lib.guessCategory('Retirada do cofrinho', 'Entrada'), 'Resgate');
 });
+
+test('reserva: aporte no mesmo dia do valor informado soma; Investimentos também conta', () => {
+  const marco = Date.UTC(2026, 11, 2, 12); // momento em que o valor foi informado
+  const antesDoValor = { id: `tx_${marco - 60000}_x`, data: '2026-12-02', valor: 300, tipo: 'Saída', categoria: 'Reserva', forma: 'Pix' };
+  const depois = { id: `tx_${marco + 60000}_y`, data: '2026-12-02', valor: 200, tipo: 'Saída', categoria: 'Reserva', forma: 'Pix' };
+  const invest = { id: `tx_${marco + 90000}_z`, data: '2026-12-02', valor: 50, tipo: 'Saída', categoria: 'Investimentos', forma: 'Pix' };
+  const cfg = { reservaAtual: 1000, reservaData: '2026-12-02', reservaEm: marco, reservaCdi: 130 };
+  const r = lib.reserveValue([antesDoValor, depois, invest], cfg, '2026-12-02', {});
+  assert.equal(r.valor, 1250); // 300 já estava no valor informado; 200 + 50 entram na hora
+  assert.deepEqual([r.aportes, r.antes, r.itens.length], [250, 1, 2]);
+  // valor antigo, sem o momento (data colocada sozinha pelo app): tudo do próprio dia soma
+  const semMarco = lib.reserveValue([depois], { reservaAtual: 1000, reservaData: '2026-12-02', reservaCdi: 130 }, '2026-12-02', {});
+  assert.equal(semMarco.valor, 1200);
+});
+
+test('conta: saldo informado hoje + gasto lançado depois, hoje, desconta; antigo sem momento continua como antes', () => {
+  const marco = Date.UTC(2026, 11, 2, 12);
+  const t = [
+    { id: `tx_${marco - 1000}_a`, data: '2026-12-02', valor: 40, tipo: 'Saída', forma: 'Pix' },
+    { id: `tx_${marco + 1000}_b`, data: '2026-12-02', valor: 25, tipo: 'Saída', forma: 'Pix' },
+  ];
+  assert.equal(lib.accountBalance(t, { saldoInicial: 500, saldoData: '2026-12-02', saldoEm: marco }, '2026-12-02').saldo, 475);
+  assert.equal(lib.accountBalance(t, { saldoInicial: 500, saldoData: '2026-12-02' }, '2026-12-02').saldo, 500);
+});
+
+test('VR: três saldos separados; gasto no benefício não sai da conta', () => {
+  const config = { contas: [
+    { id: 'c1', nome: 'Conta', tipo: 'conta', saldoInicial: 1000, saldoData: '2026-12-01' },
+    { id: 'k1', nome: 'Cartão', tipo: 'cartao' },
+    { id: 'r', nome: 'Refeição', tipo: 'beneficio', grupo: 'VR', saldoInicial: 600, saldoData: '2026-12-01' },
+    { id: 'a', nome: 'Alimentação', tipo: 'beneficio', grupo: 'VR', saldoInicial: 400, saldoData: '2026-12-01' },
+    { id: 'm', nome: 'Mobilidade', tipo: 'beneficio', grupo: 'VR', saldoInicial: 100, saldoData: '2026-12-01' },
+  ] };
+  const t = [
+    { id: '1', data: '2026-12-02', valor: 35, tipo: 'Saída', forma: 'Benefício', conta: 'r', categoria: 'Alimentação' },
+    { id: '2', data: '2026-12-02', valor: 120, tipo: 'Saída', forma: 'Benefício', conta: 'a', categoria: 'Alimentação' },
+    { id: '3', data: '2026-12-02', valor: 10, tipo: 'Saída', forma: 'Benefício', categoria: 'Alimentação' }, // sem saldo escolhido: o primeiro
+    { id: '4', data: '2026-12-02', valor: 80, tipo: 'Saída', forma: 'Pix', categoria: 'Alimentação' },
+  ];
+  const [vr] = lib.benefitsOverview(t, config, '2026-12-02');
+  assert.equal(vr.grupo, 'VR');
+  assert.deepEqual(vr.saldos.map((w) => w.saldo), [555, 280, 100]);
+  assert.equal(lib.accountsOverview(t, config, '2026-12-02')[0].saldo, 920); // só o Pix
+  const s = lib.monthSummary(t, '2026-12');
+  assert.deepEqual([s.saidas, s.noBeneficio, s.emConta], [245, 165, -80]);
+  assert.equal(lib.entityLabel(config.contas[2]), 'VR · Refeição');
+  // sem VR cadastrado, "Benefício" continua na conta (como antes)
+  assert.equal(lib.accountsOverview(t, { contas: config.contas.slice(0, 2) }, '2026-12-02')[0].saldo, 1000 - 245);
+});

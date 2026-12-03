@@ -627,17 +627,18 @@
   }
 
   // ---- Visão do mês: conta x cartão, sem contar a mesma coisa duas vezes ----
+  // noBeneficio / entradasBeneficio: o que foi pago ou recebido no cartão benefício (VR), que não passa pela conta.
   function monthSummary(transactions, month) {
-    const r = { entradas: 0, saidas: 0, resultado: 0, noCartao: 0, emConta: 0, count: 0, outros: 0, faturasPagas: 0 };
+    const r = { entradas: 0, saidas: 0, resultado: 0, noCartao: 0, emConta: 0, count: 0, outros: 0, faturasPagas: 0, noBeneficio: 0, entradasBeneficio: 0 };
     for (const t of transactions) {
       if (!String(t.data || '').startsWith(month)) continue;
-      const v = Number(t.valor) || 0, entrada = t.tipo === 'Entrada', credito = t.forma === 'Crédito';
+      const v = Number(t.valor) || 0, entrada = t.tipo === 'Entrada', credito = t.forma === 'Crédito', beneficio = t.forma === 'Benefício';
       r.count++;
-      if (!credito) r.emConta += entrada ? v : -v; // dinheiro que de fato entrou ou saiu da conta
+      if (!credito && !beneficio) r.emConta += entrada ? v : -v; // dinheiro que de fato entrou ou saiu da conta
       if (t.categoria === 'Fatura paga' && !entrada && t.pago !== 'Não') r.faturasPagas += v;
       if (isNeutral(t)) continue;
-      if (entrada) r.entradas += v;
-      else { r.saidas += v; if (credito) r.noCartao += v; if ((t.categoria || 'Outros') === 'Outros') r.outros += v; }
+      if (entrada) { r.entradas += v; if (beneficio) r.entradasBeneficio += v; }
+      else { r.saidas += v; if (credito) r.noCartao += v; if (beneficio) r.noBeneficio += v; if ((t.categoria || 'Outros') === 'Outros') r.outros += v; }
     }
     r.resultado = r.entradas - r.saidas;
     return r;
@@ -657,13 +658,24 @@
     return `${t.getFullYear()}-${pad2(t.getMonth() + 1)}-${pad2(t.getDate())}`;
   }
 
-  // Saldo da conta = saldo informado (no fim do dia saldoData) + o que entrou e saiu da conta depois disso, até hoje.
+  // Quando o lançamento foi criado (o id carrega a hora: tx_<milissegundos>_...). 0 se não der para saber.
+  const createdAt = (t) => { const m = /^tx_(\d{12,})/.exec(String((t && t.id) || '')); return m ? Number(m[1]) : 0; };
+  // Lançamento que conta depois de um valor informado na data "from" no momento "em" (ms):
+  // data posterior, ou a mesma data e criado depois de informar o valor. Sem "em" (valor antigo), a mesma data só conta se sameDay.
+  function afterBase(t, from, em, sameDay) {
+    if (!from || t.data > from) return true;
+    if (t.data < from) return false;
+    return em > 0 ? createdAt(t) > em : Boolean(sameDay);
+  }
+
+  // Saldo da conta = saldo informado na data saldoData + o que entrou e saiu da conta depois disso, até hoje.
+  // Lançado no mesmo dia depois de informar o saldo (saldoEm) também conta.
   // Compra no crédito não mexe na conta; pagamento de fatura e transferência própria mexem. "Não pago" e datas futuras ficam de fora.
   function accountBalance(transactions, config, refISO) {
-    const base = Number(config.saldoInicial) || 0, from = config.saldoData || '';
+    const base = Number(config.saldoInicial) || 0, from = config.saldoData || '', em = Number(config.saldoEm) || 0;
     let saldo = base;
     for (const t of transactions) {
-      if (t.forma === 'Crédito' || t.pago === 'Não' || !t.data || t.data > refISO || (from && t.data <= from)) continue;
+      if (t.forma === 'Crédito' || t.pago === 'Não' || !t.data || t.data > refISO || !afterBase(t, from, em, false)) continue;
       const v = Number(t.valor) || 0;
       saldo += t.tipo === 'Entrada' ? v : -v;
     }
@@ -755,21 +767,28 @@
       { id: 'cartao1', nome: 'Cartão', tipo: 'cartao', limite: Number(c.cartaoLimite) || 0, fecha: Math.round(Number(c.cartaoFecha)) || 0, vence: Math.round(Number(c.cartaoVence)) || 0 },
     ];
   }
+  // Cartão benefício (VR, VA...): cada saldo dele é uma entidade { id, nome, tipo: 'beneficio', grupo: 'VR', saldoInicial, saldoData }.
   function entitiesOf(config) {
-    const list = Array.isArray(config.contas) ? config.contas.filter((e) => e && e.id && (e.tipo === 'conta' || e.tipo === 'cartao')) : [];
+    const list = Array.isArray(config.contas) ? config.contas.filter((e) => e && e.id && (e.tipo === 'conta' || e.tipo === 'cartao' || e.tipo === 'beneficio')) : [];
     const def = defaultEntities(config);
     if (!list.some((e) => e.tipo === 'conta')) list.unshift(def[0]);
     if (!list.some((e) => e.tipo === 'cartao')) list.push(def[1]);
     return list;
   }
+  // Onde o lançamento acontece: no cartão (crédito), no benefício (forma Benefício, se houver um cadastrado) ou na conta.
+  function kindOf(t, entities) {
+    if (t.forma === 'Crédito') return 'cartao';
+    if (t.forma === 'Benefício' && entities.some((e) => e.tipo === 'beneficio')) return 'beneficio';
+    return 'conta';
+  }
   function belongsTo(t, entity, entities) {
-    const credit = t.forma === 'Crédito';
-    if ((entity.tipo === 'cartao') !== credit) return false;
+    if (kindOf(t, entities) !== entity.tipo) return false;
     const peers = entities.filter((e) => e.tipo === entity.tipo);
     return (peers.some((e) => e.id === t.conta) ? t.conta : peers[0].id) === entity.id;
   }
+  const entityLabel = (e) => (e.tipo === 'beneficio' && e.grupo ? `${e.grupo} · ${e.nome}` : e.nome);
   function entityConfig(entity, config, entities) {
-    if (entity.tipo === 'conta') return { saldoInicial: entity.saldoInicial, saldoData: entity.saldoData };
+    if (entity.tipo !== 'cartao') return { saldoInicial: entity.saldoInicial, saldoData: entity.saldoData, saldoEm: entity.saldoEm };
     const first = entities.find((e) => e.tipo === 'cartao');
     const pagas = {};
     for (const [k, v] of Object.entries(config.faturasPagas || {})) {
@@ -778,9 +797,19 @@
     }
     return { cartaoLimite: entity.limite, cartaoFecha: entity.fecha, cartaoVence: entity.vence, faturasPagas: pagas };
   }
-  function accountsOverview(transactions, config, refISO) {
+  function accountsOverview(transactions, config, refISO, tipo = 'conta') {
     const ents = entitiesOf(config);
-    return ents.filter((e) => e.tipo === 'conta').map((entity) => ({ entity, ...accountBalance(transactions.filter((t) => belongsTo(t, entity, ents)), entityConfig(entity, config, ents), refISO) }));
+    return ents.filter((e) => e.tipo === tipo).map((entity) => ({ entity, ...accountBalance(transactions.filter((t) => belongsTo(t, entity, ents)), entityConfig(entity, config, ents), refISO) }));
+  }
+  // Saldos do cartão benefício, agrupados pelo cartão (VR, VA...). Cada saldo é separado; nada é somado.
+  function benefitsOverview(transactions, config, refISO) {
+    const groups = new Map();
+    for (const w of accountsOverview(transactions, config, refISO, 'beneficio')) {
+      const g = w.entity.grupo || 'Benefício';
+      if (!groups.has(g)) groups.set(g, []);
+      groups.get(g).push(w);
+    }
+    return [...groups.entries()].map(([grupo, saldos]) => ({ grupo, saldos }));
   }
   // Pagamento de fatura só abate sozinho a fatura de um cartão se houver um cartão só ou se o lançamento disser qual (cartao).
   function cardsOverview(transactions, config, refISO) {
@@ -816,18 +845,23 @@
     const ultima = datas[datas.length - 1] || '';
     const taxaReserva = ultima ? cdi[ultima] : dailyFromAnnual(Number(config.cdiAnual) || 0);
     const eventos = new Map();
-    let aportes = 0, resgates = 0;
+    const em = Number(config.reservaEm) || 0;
+    let aportes = 0, resgates = 0, antes = 0;
+    const itens = [];
     for (const t of transactions) {
-      if (!t.data || t.pago === 'Não' || t.data <= from || t.data > refISO) continue;
       const v = Number(t.valor) || 0;
       let delta = 0;
-      if (t.categoria === 'Reserva') delta = t.tipo === 'Entrada' ? -v : v;
+      // Saída para Reserva ou Investimentos = guardou no cofrinho; entrada dessas categorias ou Resgate = tirou de lá.
+      if (t.categoria === 'Reserva' || t.categoria === 'Investimentos') delta = t.tipo === 'Entrada' ? -v : v;
       else if (t.categoria === 'Resgate' && t.tipo === 'Entrada') delta = -v;
-      if (!delta) continue;
+      if (!delta || !t.data || t.pago === 'Não' || t.data > refISO) continue;
+      if (!afterBase(t, from, em, true)) { antes++; continue; } // já estava no valor informado
       if (delta > 0) aportes += delta; else resgates -= delta;
       eventos.set(t.data, (eventos.get(t.data) || 0) + delta);
+      itens.push({ id: t.id, data: t.data, descricao: t.descricao, delta });
     }
-    let valor = base, rendimento = 0, diasUteis = 0;
+    itens.sort((a, b) => b.data.localeCompare(a.data));
+    let valor = base + (eventos.get(from) || 0), rendimento = 0, diasUteis = 0; // aporte do próprio dia do valor informado
     for (let d = addDaysISO(from, 1); d <= refISO; d = addDaysISO(d, 1)) {
       let taxa = 0;
       if (ultima && d <= ultima) taxa = cdi[d] || 0;
@@ -836,7 +870,7 @@
       if (eventos.has(d)) valor += eventos.get(d); // aporte do dia rende a partir do próximo dia útil
     }
     const taxaHoje = taxaReserva * fator;
-    return { valor, base, from, aportes, resgates, rendimento, diasUteis, fator, cdiAnual: annualFromDaily(taxaReserva), taxaAnual: annualFromDaily(taxaHoje), estimado: !ultima || ultima < refISO };
+    return { valor, base, from, aportes, resgates, rendimento, diasUteis, fator, itens, antes, cdiAnual: annualFromDaily(taxaReserva), taxaAnual: annualFromDaily(taxaHoje), estimado: !ultima || ultima < refISO };
   }
 
   // O que NÃO conta como ganho nem gasto no mês (fatura paga, transferência própria, resgate): para mostrar e conferir.
@@ -954,6 +988,6 @@
     decodeBytes, parseBankDate, parseMoney, parseCSV, parseBankCSV, parseOFX,
     pdfItemsToLines, parsePdfStatement, guessCategory, guessForma, bankTransactions, markDuplicates,
     NEUTRAL_CATEGORIES, isNeutral, parseInstallment, merchantKey, ruleKey, markInternalTransfers, importSanity,
-    monthSummary, accountBalance, invoiceCycle, cardSummary, parseCdiSeries, reserveValue, defaultEntities, entitiesOf, belongsTo, entityConfig, accountsOverview, cardsOverview, faturaKey, suggestFatura, neutralSummary, fixInstallmentDates, installmentSchedule, dataWarnings, recategorize, applyCategoryToSimilar,
+    monthSummary, accountBalance, invoiceCycle, cardSummary, parseCdiSeries, reserveValue, defaultEntities, entitiesOf, belongsTo, entityConfig, accountsOverview, cardsOverview, benefitsOverview, entityLabel, kindOf, createdAt, faturaKey, suggestFatura, neutralSummary, fixInstallmentDates, installmentSchedule, dataWarnings, recategorize, applyCategoryToSimilar,
   };
 });
