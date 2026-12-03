@@ -616,3 +616,27 @@ test('cofres: Investimentos sem cofre escolhido vai para o cofre do patrimônio;
   const p = lib.cofresOverview(t, { cofres }, '2026-12-03', { '2026-12-03': 0 })[2];
   assert.deepEqual([p.valor, p.antes], [5200, 2]);
 });
+
+test('dinheiro guardado (Reserva e Investimentos) não é gasto, mas sai da conta', () => {
+  const t = [
+    { id: '1', data: '2026-12-02', valor: 300, tipo: 'Saída', categoria: 'Reserva', forma: 'Pix' },
+    { id: '2', data: '2026-12-02', valor: 200, tipo: 'Saída', categoria: 'Investimentos', forma: 'Pix' },
+    { id: '3', data: '2026-12-02', valor: 50, tipo: 'Saída', categoria: 'Alimentação', forma: 'Pix' },
+  ];
+  const s = lib.monthSummary(t, '2026-12');
+  assert.deepEqual([s.saidas, s.emConta], [50, -550]);
+  assert.deepEqual(lib.categoryTotals(t, '2026-12').map((c) => c.categoria), ['Alimentação']);
+  assert.equal(lib.accountBalance(t, { saldoInicial: 1000, saldoData: '2026-12-01' }, '2026-12-02').saldo, 450);
+});
+
+test('compra parcelada lançada à mão: n parcelas, uma por mês, e a fatura importada depois não duplica', () => {
+  const ps = lib.splitInstallments({ descricao: 'Tênis', valor: 100, tipo: 'Saída', forma: 'Crédito', data: '2026-12-31' }, 3, 'g1');
+  assert.deepEqual(ps.map((p) => [p.descricao, p.valor, p.data]), [['Tênis 1/3', 33.34, '2026-12-31'], ['Tênis 2/3', 33.33, '2027-01-31'], ['Tênis 3/3', 33.33, '2027-02-28']]);
+  const existentes = ps.map((p, i) => ({ ...p, id: `m${i}` }));
+  // projeção a partir de dezembro: as parcelas futuras já lançadas contam uma vez só
+  const sch = lib.installmentSchedule(existentes, '2026-12', 6, false, '2026-12');
+  assert.deepEqual([sch.total.toFixed(2), sch.itens[0].restantes], ['66.68', 2]); // projeta pelo valor da última parcela vista (33,34)
+  // a fatura de janeiro traz a parcela 2/3 com outro nome: casa com a lançada à mão
+  const [imp] = lib.markDuplicates(existentes, [{ descricao: 'LOJA TENIS SA 02/03', valor: 33.33, tipo: 'Saída', forma: 'Crédito', data: '2027-01-29' }]);
+  assert.deepEqual([imp.duplicado, imp.existingId], [true, 'm1']);
+});

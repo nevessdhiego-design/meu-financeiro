@@ -3,7 +3,7 @@
 const { fmt, pct, escapeHtml, pad2, todayISO, curMonth, shiftMonth, monthLabel, monthShort, normalizeImportText,
         parseImportNumber, parseImportDate, monthlyTotals, matchesSearch, backupStatus,
         dayLabel, groupByDay, categoryTotals, monthSummary, installmentSchedule, dataWarnings, recategorize,
-        applyCategoryToSimilar, isNeutral, parseInstallment, ruleKey, guessCategory, importSanity, accountBalance, cardSummary, fixInstallmentDates, suggestFatura, neutralSummary, NEUTRAL_CATEGORIES, merchantKey, entitiesOf, belongsTo, entityConfig, accountsOverview, cardsOverview, defaultEntities, reserveValue, parseCdiSeries, benefitsOverview, entityLabel, kindOf, cofresOf, cofreOf, cofresOverview } = FinLib;
+        applyCategoryToSimilar, splitInstallments, isNeutral, parseInstallment, ruleKey, guessCategory, importSanity, accountBalance, cardSummary, fixInstallmentDates, suggestFatura, neutralSummary, NEUTRAL_CATEGORIES, merchantKey, entitiesOf, belongsTo, entityConfig, accountsOverview, cardsOverview, defaultEntities, reserveValue, parseCdiSeries, benefitsOverview, entityLabel, kindOf, cofresOf, cofreOf, cofresOverview } = FinLib;
 
 let transactions = [];
 let editingId = null;
@@ -142,6 +142,7 @@ controlMes.addEventListener('click', ()=>{ try{ controlMes.showPicker && control
 function setTipo(value){
   tipo.value = value;
   segTipo.querySelectorAll('button').forEach(b=>b.classList.toggle('on', b.dataset.v===value));
+  if(typeof updateParcelas==='function' && typeof rowParcelas!=='undefined') updateParcelas();
   if(typeof fillCofreSelect==='function' && typeof rowCofre!=='undefined') fillCofreSelect(rowCofre.hidden ? '' : cofreSel.value);
 }
 const DEFAULT_CAT = {'Saída':'Alimentação', 'Entrada':'Salário'};
@@ -174,6 +175,18 @@ function fillContaSelect(conta, cartao){
   cartaoSel.value = cards.some(c=>c.id===cartao) ? cartao : cards[0].id;
 }
 forma.addEventListener('change', ()=>fillContaSelect(contaSel.value, cartaoSel.value));
+// Compra parcelada no crédito (só ao criar): o valor digitado é o total da compra.
+parcelasSel.innerHTML = Array.from({length:24},(_,i)=>`<option value="${i+1}">${i===0?'À vista':(i+1)+'×'}</option>`).join('');
+function updateParcelas(){
+  rowParcelas.hidden = forma.value!=='Crédito' || Boolean(editingId) || tipo.value!=='Saída';
+  if(rowParcelas.hidden) parcelasSel.value = '1';
+  const n = Number(parcelasSel.value)||1, v = parseFloat(valor.value);
+  parcelasHint.hidden = rowParcelas.hidden || n<2 || isNaN(v);
+  if(!parcelasHint.hidden) parcelasHint.textContent = `${n}× de ${fmt(v/n)}, uma em cada fatura a partir desta. O valor é o total da compra.`;
+}
+forma.addEventListener('change', updateParcelas);
+parcelasSel.addEventListener('change', updateParcelas);
+valor.addEventListener('input', updateParcelas);
 const CAT_COFRE = ['Reserva','Investimentos','Resgate'];
 function fillCofreSelect(cofreId){
   const cofres = cofresOf(config);
@@ -187,7 +200,7 @@ categoria.addEventListener('change', ()=>fillContaSelect(contaSel.value, cartaoS
 function openForm(){
   editingId = null; categoriaTouched = false; form.reset(); setTipo('Saída'); categoria.value = DEFAULT_CAT['Saída']; pago.value = 'Sim'; data.value = todayISO();
   modalTitle.textContent = 'Novo lançamento'; btnSubmit.textContent = 'Salvar lançamento'; btnDeleteTx.hidden = true;
-  fillContaSelect(); fillCofreSelect();
+  fillContaSelect(); fillCofreSelect(); updateParcelas();
   transactionModal.showModal();
   setTimeout(()=>valor.focus(), 60);
 }
@@ -204,7 +217,7 @@ function startEdit(id){
   categoria.value = t.categoria; desc.value = t.descricao;
   valor.value = t.valor; forma.value = t.forma; pago.value = t.pago;
   btnSubmit.textContent = 'Salvar alterações'; btnDeleteTx.hidden = false;
-  modalTitle.textContent = 'Editar lançamento'; fillContaSelect(t.conta, t.cartao); fillCofreSelect(t.cofre); transactionModal.showModal();
+  modalTitle.textContent = 'Editar lançamento'; fillContaSelect(t.conta, t.cartao); fillCofreSelect(t.cofre); updateParcelas(); transactionModal.showModal();
 }
 btnDeleteTx.addEventListener('click', ()=>{
   if(!editingId) return;
@@ -216,6 +229,12 @@ btnCancelDelete.addEventListener('click', ()=>{ pendingDeleteId = null; deleteMo
 btnConfirmDelete.addEventListener('click', ()=>{
   if(!pendingDeleteId) return;
   const id = pendingDeleteId; pendingDeleteId = null; deleteModal.close();
+  const t = transactions.find(x=>x.id===id);
+  const irmas = t && t.parcelaDe ? transactions.filter(x=>x.parcelaDe===t.parcelaDe && x.id!==id) : [];
+  if(irmas.length && window.confirm(`Esta é uma parcela de uma compra parcelada. Excluir também as outras ${irmas.length} parcelas?`)){
+    transactions = transactions.filter(x=>x.parcelaDe!==t.parcelaDe); saveLocalState(); render();
+    showToast(`Compra excluída (${irmas.length+1} parcelas)`); return;
+  }
   removeTransaction(id); showToast('Lançamento excluído');
 });
 
@@ -255,6 +274,11 @@ form.addEventListener('submit', e=>{
       saveLocalState(); render();
     }
     showToast(msg, r2ms(msg));
+  }
+  else if(!rowParcelas.hidden && Number(parcelasSel.value)>1){
+    const n = Number(parcelasSel.value), grupo = 'p_'+Date.now().toString(36);
+    splitInstallments(payload, n, grupo).forEach((p,i)=>{ p.id = 'tx_' + Date.now() + '_' + i + '_' + Math.random().toString(36).slice(2,6); transactions.push(p); });
+    saveLocalState(); render(); showToast(`Compra lançada em ${n} parcelas ✓`);
   }
   else { addTransaction(payload); showToast('Lançamento salvo ✓'); }
   transactionModal.close();
@@ -708,7 +732,7 @@ function renderLancamentos(){
   vSaldo.textContent = fmt(viewFilter==='cartao' ? saidas-entradas : entradas-saidas);
   vEntradas.textContent = fmt(entradas); vSaidas.textContent = fmt(saidas);
   viewNote.hidden = !viewFilter;
-  viewNote.textContent = viewFilter==='neutros' ? 'Pagamento de fatura, transferência entre contas suas e resgate: não entram em gastos nem ganhos. Se algum não deveria estar aqui, toque nele e troque a categoria.' : viewFilter==='cartao' ? 'Só compras no crédito. O pagamento da fatura aparece na visão Conta.'
+  viewNote.textContent = viewFilter==='neutros' ? 'Pagamento de fatura, transferência entre contas suas, dinheiro guardado nos cofres e resgate: não entram em gastos nem ganhos. Se algum não deveria estar aqui, toque nele e troque a categoria.' : viewFilter==='cartao' ? 'Só compras no crédito. O pagamento da fatura aparece na visão Conta.'
     : viewFilter==='conta' ? 'Só o que entrou e saiu da conta (débito, Pix, dinheiro…). Compras no crédito aparecem na visão Cartão.'
     : viewFilter==='beneficio' ? 'Só o que foi pago ou recebido no cartão benefício (forma "Benefício").' : '';
   pendMsg.hidden = naoPago===0;
@@ -730,7 +754,8 @@ const META_CATS = ['Moradia','Alimentação','Transporte','Saúde','Compras','Ta
 function renderBudgetChart(){
   const targets = {Faculdade:config.faculdade, Celular:config.celular, Cartão:config.cartao, Investimentos:config.investAlvo, ...(config.metas||{})};
   const spent = {};
-  const monthOut = transactions.filter(t=>t.tipo==='Saída'&&!isNeutral(t)&&(t.data||'').startsWith(selectedMonth));
+  // dinheiro guardado não é gasto, mas conta para a meta de Investimentos (e de Reserva, se houver)
+  const monthOut = transactions.filter(t=>t.tipo==='Saída'&&(!isNeutral(t)||['Reserva','Investimentos'].includes(t.categoria))&&(t.data||'').startsWith(selectedMonth));
   monthOut.forEach(t=>{ const c = t.categoria||'Outros'; spent[c] = (spent[c]||0) + (Number(t.valor)||0); });
   spent['Cartão'] = sum(monthOut, t=>t.forma==='Crédito' ? (Number(t.valor)||0) : 0); // o teto do cartão vale para tudo que foi no crédito
   const rows = Object.entries(targets).map(([category,target])=>{
@@ -870,7 +895,7 @@ function celularRestantes(){
 }
 // Parcelas: uma linha por item. As do cartão saem das faturas importadas e somem sozinhas quando o mês passa.
 function renderParcelas(){
-  const sch = installmentSchedule(transactions, curMonth());
+  const sch = installmentSchedule(transactions, curMonth(), 6, false, curMonth());
   const cel = celularRestantes();
   const linhas = [];
   if(config.celular>0) linhas.push(`<div><span>Celular · ${cel ? `${cel} restante${cel===1?'':'s'}` : 'quitado'}</span><b class="money">${cel ? fmt(config.celular)+'/mês' : '—'}</b></div>`);
@@ -1276,7 +1301,7 @@ btnIosHintClose.addEventListener('click', ()=>{
 // ---- Render geral ----
 
 // ---- Sincronização entre aparelhos (criptografada; veja docs/sincronizacao.md) ----
-const APP_VERSION = 'v28'; // igual ao cache do sw.js
+const APP_VERSION = 'v29'; // igual ao cache do sw.js
 const SYNC_KEY = 'meu-financeiro-sync';
 let syncCfg = null, syncTimer = null, syncBusy = false, syncMsg = {text:'', err:false};
 function loadSyncCfg(){ try{ syncCfg = JSON.parse(localStorage.getItem(SYNC_KEY)||'null'); }catch(e){ syncCfg = null; } }

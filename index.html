@@ -303,11 +303,13 @@ if(document.readyState==='complete')ready();else window.addEventListener('load',
       <label class="row"><span>Pagamento</span>
         <select id="forma"><option>Débito</option><option>Crédito</option><option>Pix</option><option>Dinheiro</option><option>Benefício</option><option>Outro</option></select>
       </label>
+      <label class="row" id="rowParcelas" hidden><span>Parcelado em</span><select id="parcelasSel"></select></label>
       <label class="row" id="rowConta" hidden><span id="lbConta">Conta</span><select id="contaSel"></select></label>
       <label class="row" id="rowCofre" hidden><span>Cofre</span><select id="cofreSel"></select></label>
       <label class="row" id="rowCartaoFatura" hidden><span>Fatura de qual cartão</span><select id="cartaoSel"></select></label>
       <label class="row"><span>Já foi pago?</span><select id="pago"><option>Sim</option><option>Não</option></select></label>
     </div>
+    <p class="hint" id="parcelasHint" hidden></p>
     <button type="submit" class="btn primary" id="btnSubmit">Salvar lançamento</button>
     <button type="button" class="btn danger" id="btnDeleteTx" hidden>Excluir lançamento</button>
   </form>

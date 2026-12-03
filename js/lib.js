@@ -82,8 +82,9 @@
 
   // Entradas e saídas por mês, dos últimos `count` meses até `endMonth` (mais antigo primeiro).
   // Movimentações que não são ganho nem gasto: pagamento da fatura (as compras do cartão já contam),
-  // transferência entre contas próprias e resgate de investimento. Ficam fora de entradas, saídas e categorias.
-  const NEUTRAL_CATEGORIES = ['Fatura paga', 'Transferência própria', 'Resgate'];
+  // transferência entre contas próprias, resgate de investimento e dinheiro guardado nos cofres (Reserva e Investimentos:
+  // sai da conta e entra no cofre, não é gasto). Ficam fora de entradas, saídas e categorias; a conta e os cofres continuam mexendo.
+  const NEUTRAL_CATEGORIES = ['Fatura paga', 'Transferência própria', 'Resgate', 'Reserva', 'Investimentos'];
   function isNeutral(t) {
     return NEUTRAL_CATEGORIES.includes(t && t.categoria);
   }
@@ -604,7 +605,7 @@
     const reancoradas = list.filter((t) => t.dataOriginal).length;
     if (reancoradas) warnings.push(`${reancoradas} parcela(s) vieram com a data da compra original; usei a data da fatura para elas, para entrarem no mês certo.`);
     const neutros = list.filter(isNeutral).length;
-    if (neutros) warnings.push(`${neutros} movimentação(ões) (pagamento de fatura, transferência própria ou resgate) não entram nas entradas e saídas, para não contar em dobro.`);
+    if (neutros) warnings.push(`${neutros} movimentação(ões) (pagamento de fatura, transferência própria, resgate ou dinheiro guardado) não entram nas entradas e saídas, para não contar em dobro.`);
     return warnings;
   }
 
@@ -618,12 +619,36 @@
     const refs = new Map(existing.filter((t) => t.ref).map((t) => [t.ref, t.id]));
     const byKey = new Map();
     for (const t of existing) { const k = contentKey(t); if (!byKey.has(k)) byKey.set(k, []); byKey.get(k).push(t.id); }
+    // Parcelas lançadas à mão (parcelaDe) casam com a mesma parcela vinda da fatura: mesmo n/total, mesmo valor, até 40 dias de diferença.
+    const manuais = existing.filter((t) => t.parcelaDe && t.forma === 'Crédito');
+    const usados = new Set();
+    const dias = (a, b) => Math.abs(new Date(`${a}T12:00:00`) - new Date(`${b}T12:00:00`)) / 86400000;
     return incoming.map((item) => {
       if (item.ref && refs.has(item.ref)) return { ...item, duplicado: true, existingId: refs.get(item.ref) };
       const ids = byKey.get(contentKey(item));
       if (ids && ids.length) return { ...item, duplicado: true, existingId: ids.shift() };
+      const inst = item.tipo === 'Saída' && parseInstallment(item.descricao);
+      if (inst) {
+        const par = manuais.find((t) => !usados.has(t.id) && Math.abs((Number(t.valor) || 0) - Math.abs(Number(item.valor) || 0)) < 0.011
+          && (() => { const p = parseInstallment(t.descricao); return p && p.n === inst.n && p.total === inst.total; })()
+          && dias(t.data, item.dataOriginal || item.data) <= 40);
+        if (par) { usados.add(par.id); return { ...item, duplicado: true, existingId: par.id }; }
+      }
       return { ...item, duplicado: false };
     });
+  }
+
+  // Compra parcelada lançada à mão: valor total dividido em n parcelas (os centavos que sobram vão na primeira),
+  // uma por mês a partir da data da compra, com "k/n" na descrição e o mesmo parcelaDe.
+  function splitInstallments(t, n, grupo) {
+    const total = Math.round((Number(t.valor) || 0) * 100);
+    const base = Math.floor(total / n), resto = total - base * n;
+    const [, , dia] = String(t.data).split('-').map(Number);
+    const desc = String(t.descricao || '').replace(/\s*\d{1,2}\s*\/\s*\d{1,2}\s*$/, '').trim();
+    return Array.from({ length: n }, (_, i) => ({
+      ...t, descricao: `${desc} ${i + 1}/${n}`, valor: (base + (i === 0 ? resto : 0)) / 100,
+      data: i === 0 ? t.data : addMonthsISO(t.data, i, dia), parcelaDe: grupo,
+    }));
   }
 
   // ---- Visão do mês: conta x cartão, sem contar a mesma coisa duas vezes ----
@@ -752,7 +777,7 @@
     }
     const aberta = invoices.find((i) => i.status === 'aberta') || invoices.find((i) => i.key === refKey);
     const pendentes = invoices.filter((i) => (i.status === 'fechada' || i.status === 'vencida') && i.faltam > 0.005);
-    const parcelas = installmentSchedule(transactions, shiftMonth((aberta.end || refISO).slice(0, 7), -1), 6, true);
+    const parcelas = installmentSchedule(transactions, shiftMonth((aberta.end || refISO).slice(0, 7), -1), 6, true, (aberta.end || refISO).slice(0, 7));
     const usado = limite > 0 ? aberta.total + pendentes.reduce((s, i) => s + i.faltam, 0) + parcelas.total : 0;
     return { configurado, invoices, aberta, pendentes, aPagar: pendentes.reduce((s, i) => s + i.faltam, 0), limite, usado, livre: limite > 0 ? limite - usado : 0, parcelas: parcelas.total };
   }
@@ -911,10 +936,12 @@
   }
 
   // Parcelas já lançadas que ainda vão cair nos próximos meses (a partir da última parcela vista de cada compra).
-  function installmentSchedule(transactions, fromMonth, horizon = 6, onlyCredit = false) {
+  // ateMes: ignora parcelas com data depois desse mês (as lançadas à mão já existem nos meses seguintes; a projeção as cobre).
+  function installmentSchedule(transactions, fromMonth, horizon = 6, onlyCredit = false, ateMes = '') {
     const groups = new Map();
     for (const t of transactions) {
       if (t.tipo !== 'Saída' || isNeutral(t) || (onlyCredit && t.forma !== 'Crédito')) continue;
+      if (ateMes && String(t.data || '').slice(0, 7) > ateMes) continue;
       const inst = parseInstallment(t.descricao);
       const key = merchantKey(t.descricao);
       if (!inst || !key || !t.data) continue;
@@ -1013,6 +1040,6 @@
     decodeBytes, parseBankDate, parseMoney, parseCSV, parseBankCSV, parseOFX,
     pdfItemsToLines, parsePdfStatement, guessCategory, guessForma, bankTransactions, markDuplicates,
     NEUTRAL_CATEGORIES, isNeutral, parseInstallment, merchantKey, ruleKey, markInternalTransfers, importSanity,
-    monthSummary, accountBalance, invoiceCycle, cardSummary, parseCdiSeries, reserveValue, defaultEntities, entitiesOf, belongsTo, entityConfig, accountsOverview, cardsOverview, benefitsOverview, entityLabel, kindOf, createdAt, cofresOf, cofreOf, cofresOverview, faturaKey, suggestFatura, neutralSummary, fixInstallmentDates, installmentSchedule, dataWarnings, recategorize, applyCategoryToSimilar,
+    monthSummary, accountBalance, invoiceCycle, cardSummary, parseCdiSeries, reserveValue, defaultEntities, entitiesOf, belongsTo, entityConfig, accountsOverview, cardsOverview, benefitsOverview, entityLabel, kindOf, createdAt, cofresOf, cofreOf, cofresOverview, splitInstallments, faturaKey, suggestFatura, neutralSummary, fixInstallmentDates, installmentSchedule, dataWarnings, recategorize, applyCategoryToSimilar,
   };
 });
