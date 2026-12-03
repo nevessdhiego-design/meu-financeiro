@@ -3,7 +3,7 @@
 const { fmt, pct, escapeHtml, pad2, todayISO, curMonth, shiftMonth, monthLabel, monthShort, normalizeImportText,
         parseImportNumber, parseImportDate, monthlyTotals, matchesSearch, backupStatus,
         dayLabel, groupByDay, categoryTotals, monthSummary, installmentSchedule, dataWarnings, recategorize,
-        applyCategoryToSimilar, fixCartaoCategory, applyToInstallments, rendimentoLiquido, daysBetween, splitInstallments, isNeutral, parseInstallment, ruleKey, guessCategory, importSanity, accountBalance, cardSummary, fixInstallmentDates, suggestFatura, neutralSummary, NEUTRAL_CATEGORIES, merchantKey, entitiesOf, belongsTo, entityConfig, accountsOverview, cardsOverview, defaultEntities, reserveValue, parseCdiSeries, benefitsOverview, entityLabel, kindOf, cofresOf, cofreOf, cofresOverview } = FinLib;
+        applyCategoryToSimilar, fixCartaoCategory, applyToInstallments, rendimentoLiquido, guardadoNoMes, daysBetween, splitInstallments, isNeutral, parseInstallment, ruleKey, guessCategory, importSanity, accountBalance, cardSummary, fixInstallmentDates, suggestFatura, neutralSummary, NEUTRAL_CATEGORIES, merchantKey, entitiesOf, belongsTo, entityConfig, accountsOverview, cardsOverview, defaultEntities, reserveValue, parseCdiSeries, benefitsOverview, entityLabel, kindOf, cofresOf, cofreOf, cofresOverview } = FinLib;
 
 let transactions = [];
 let editingId = null;
@@ -139,11 +139,18 @@ controlMes.addEventListener('change', ()=>setMonth(controlMes.value));
 controlMes.addEventListener('click', ()=>{ try{ controlMes.showPicker && controlMes.showPicker(); }catch(e){} });
 
 // ---- Lançamento: criar, editar, excluir ----
+// Categorias de cada tipo: saída não oferece "Salário" e entrada não oferece "Moradia".
+const CAT_SAIDA = ['Alimentação','Transporte','Moradia','Saúde','Compras','Lazer','Faculdade','Celular','Taxas e impostos','Transferências','Investimentos','Reserva','Fatura paga','Transferência própria','Outros'];
+const CAT_ENTRADA = ['Salário','VR','VT','Rendimentos','Transferências','Resgate','Transferência própria','Outros'];
 function setTipo(value){
   tipo.value = value;
+  const atual = categoria.value, lista = value==='Entrada' ? CAT_ENTRADA : CAT_SAIDA;
+  categoria.innerHTML = lista.map(c=>`<option>${escapeHtml(c)}</option>`).join('');
+  categoria.value = lista.includes(atual) ? atual : (value==='Entrada' ? 'Salário' : 'Alimentação');
   segTipo.querySelectorAll('button').forEach(b=>b.classList.toggle('on', b.dataset.v===value));
   if(typeof updateParcelas==='function' && typeof rowParcelas!=='undefined') updateParcelas();
   if(typeof fillCofreSelect==='function' && typeof rowCofre!=='undefined') fillCofreSelect(rowCofre.hidden ? '' : cofreSel.value);
+  if(typeof rowParcelas!=='undefined') ajustaForma();
 }
 const DEFAULT_CAT = {'Saída':'Alimentação', 'Entrada':'Salário'};
 segTipo.querySelectorAll('button').forEach(b=>b.addEventListener('click', ()=>{
@@ -158,7 +165,7 @@ categoria.addEventListener('change', ()=>{ categoriaTouched = true; });
 desc.addEventListener('input', ()=>{
   if(editingId || categoriaTouched) return;
   const guess = guessCategory(desc.value, tipo.value, '', categoryRules);
-  if(guess!=='Outros' && [...categoria.options].some(o=>o.value===guess)) categoria.value = guess;
+  if(guess!=='Outros' && [...categoria.options].some(o=>o.value===guess)){ categoria.value = guess; ajustaForma(); fillCofreSelect(); }
 });
 
 // ---- Conta ou cartão do lançamento ----
@@ -196,11 +203,27 @@ function fillCofreSelect(cofreId){
 }
 categoria.addEventListener('change', ()=>fillCofreSelect(rowCofre.hidden ? '' : cofreSel.value));
 categoria.addEventListener('change', ()=>fillContaSelect(contaSel.value, cartaoSel.value));
+// A categoria puxa a forma certa: VR/VT recebidos caem no cartão benefício; pagar fatura, guardar no cofre ou
+// transferir entre contas próprias não é compra no crédito.
+const SEM_CREDITO = ['Fatura paga','Reserva','Investimentos','Transferência própria','Resgate'];
+// Guardar, resgatar, pagar fatura e mover entre contas próprias não se faz no crédito
+function travaCredito(){
+  const op = [...forma.options].find(o=>o.value==='Crédito');
+  if(op) op.disabled = SEM_CREDITO.includes(categoria.value) && forma.value!=='Crédito';
+}
+function ajustaForma(){
+  const c = categoria.value, antes = forma.value;
+  if(tipo.value==='Entrada' && ['VR','VT'].includes(c) && entitiesOf(config).some(e=>e.tipo==='beneficio')) forma.value = 'Benefício';
+  else if(SEM_CREDITO.includes(c) && forma.value==='Crédito') forma.value = 'Pix';
+  travaCredito();
+  if(forma.value!==antes){ fillContaSelect(contaSel.value, cartaoSel.value); updateParcelas(); }
+}
+categoria.addEventListener('change', ajustaForma);
 
 function openForm(){
   editingId = null; categoriaTouched = false; form.reset(); setTipo('Saída'); categoria.value = DEFAULT_CAT['Saída']; pago.value = 'Sim'; data.value = todayISO();
   modalTitle.textContent = 'Novo lançamento'; btnSubmit.textContent = 'Salvar lançamento'; btnDeleteTx.hidden = true;
-  fillContaSelect(); fillCofreSelect(); updateParcelas();
+  fillContaSelect(); fillCofreSelect(); updateParcelas(); travaCredito();
   transactionModal.showModal();
   setTimeout(()=>valor.focus(), 60);
 }
@@ -217,7 +240,7 @@ function startEdit(id){
   categoria.value = t.categoria; desc.value = t.descricao;
   valor.value = t.valor; forma.value = t.forma; pago.value = t.pago;
   btnSubmit.textContent = 'Salvar alterações'; btnDeleteTx.hidden = false;
-  modalTitle.textContent = 'Editar lançamento'; fillContaSelect(t.conta, t.cartao); fillCofreSelect(t.cofre); updateParcelas(); transactionModal.showModal();
+  modalTitle.textContent = 'Editar lançamento'; fillContaSelect(t.conta, t.cartao); fillCofreSelect(t.cofre); updateParcelas(); travaCredito(); transactionModal.showModal();
 }
 btnDeleteTx.addEventListener('click', ()=>{
   if(!editingId) return;
@@ -379,14 +402,18 @@ function renderCofresSettings(){
   const cofres = cofresOf(config);
   cofresList.innerHTML = cofres.map(c=>{
     const id = escapeHtml(c.id);
+    const temMeta = c.emergencia || c.patrimonio;
+    // 4 linhas por cofre: nome e papel · valor e % do CDI · meta e IR · desde quando soma
     return `<div class="group">`
-      + `<label class="row"><span>Nome</span><input type="text" data-cofre="${id}" data-f="nome" value="${escapeHtml(c.nome)}" autocomplete="off"></label>`
-      + `<label class="row"><span>Valor</span><i class="unit">R$</i><input type="number" step="any" inputmode="decimal" data-cofre="${id}" data-f="valor" value="${c.valor||''}"></label>`
-      + `<label class="row"><span>Rende (% do CDI)</span><i class="unit">%</i><input type="number" step="any" inputmode="decimal" data-cofre="${id}" data-f="cdi" value="${c.cdi||''}"></label>`
-      + `<div class="row duo"><span>Tipo</span><select data-cofre="${id}" data-f="papel" aria-label="Para que serve">`
+      + `<div class="row vrSaldo"><input type="text" class="nomeSaldo" data-cofre="${id}" data-f="nome" value="${escapeHtml(c.nome)}" autocomplete="off" aria-label="Nome do cofre">`
+        + `<select data-cofre="${id}" data-f="papel" aria-label="Para que serve">`
         + [['emergencia','Emergência'],['patrimonio','Patrimônio'],['','Outro']].map(([v,l])=>`<option value="${v}" ${papelOf(c)===v?'selected':''}>${l}</option>`).join('')
-        + `</select><select data-cofre="${id}" data-f="isento" aria-label="Imposto de renda">`
-        + `<option value="" ${c.isento?'':'selected'}>Com IR</option><option value="1" ${c.isento?'selected':''}>Isento (LCI/LCA)</option></select></div>`
+        + `</select></div>`
+      + `<div class="row duo"><span>Valor</span><i class="unit">R$</i><input type="number" step="any" inputmode="decimal" data-cofre="${id}" data-f="valor" value="${c.valor||''}" aria-label="Valor de agora">`
+        + `<input type="number" step="any" inputmode="decimal" data-cofre="${id}" data-f="cdi" value="${c.cdi||''}" aria-label="Rende quanto % do CDI"><i class="unit">% CDI</i></div>`
+      + `<div class="row duo"><span>${temMeta ? 'Meta' : 'Imposto'}</span>`
+        + (temMeta ? `<i class="unit">R$</i><input type="number" step="any" inputmode="decimal" data-cofre="${id}" data-f="meta" value="${(c.emergencia ? config.metaReserva : config.metaPatrim)||''}" aria-label="Meta">` : '')
+        + `<select data-cofre="${id}" data-f="isento" aria-label="Imposto de renda"><option value="" ${c.isento?'':'selected'}>Com IR</option><option value="1" ${c.isento?'selected':''}>Isento</option></select></div>`
       + `<div class="row cofreDesde"><span>${somandoDesde(c.data, c.em)}</span><button type="button" class="linkBtn" data-agora="${id}">Valor de agora</button>`
       + (cofres.length>1 ? `<button type="button" class="linkBtn danger" data-delcofre="${id}" aria-label="Remover ${escapeHtml(c.nome)}">Remover</button>` : '')
       + '</div></div>';
@@ -396,6 +423,11 @@ cofresList.addEventListener('change', e=>{
   const inp = e.target.closest('[data-cofre][data-f]'); if(!inp) return;
   const f = inp.dataset.f, id = inp.dataset.cofre;
   let cofres = cofresOf(config);
+  if(f==='meta'){ // a meta é da reserva de emergência ou do patrimônio (quem tiver esse papel)
+    const c = cofres.find(x=>x.id===id), v = parseFloat(inp.value)||0;
+    config = {...config, ...(c && c.emergencia ? {metaReserva:v} : {metaPatrim:v})};
+    saveLocalState(); render(); showToast('Meta salva ✓'); return;
+  }
   if(f==='papel'){
     const papel = inp.value;
     cofres = cofres.map(c=>c.id===id ? {...c, emergencia: papel==='emergencia', patrimonio: papel==='patrimonio'}
@@ -441,33 +473,34 @@ btnAddCofre.addEventListener('click', ()=>{
 // ---- Contas e cartões (Planejar) ----
 function renderContasSettings(){
   const ents = entitiesOf(config);
-  contasList.innerHTML = ents.map(e=>{
-    const same = ents.filter(x=>x.tipo===e.tipo).length;
+  const linhaSaldo = (e, extra='') => `<div class="row vrSaldo"><input type="text" class="nomeSaldo" data-id="${escapeHtml(e.id)}" data-f="nome" value="${escapeHtml(e.nome)}" autocomplete="off" aria-label="Nome">`
+    + `<i class="unit">R$</i><input type="number" step="any" inputmode="decimal" data-id="${escapeHtml(e.id)}" data-f="saldoInicial" value="${e.saldoInicial||''}" aria-label="Saldo de agora (${escapeHtml(e.nome)})">${extra}</div>`;
+  const remover = e => `<button type="button" class="linkBtn danger" data-del="${escapeHtml(e.id)}" aria-label="Remover ${escapeHtml(entityLabel(e))}">Remover</button>`;
+  const contas = ents.filter(e=>e.tipo==='conta'), cartoes = ents.filter(e=>e.tipo==='cartao');
+  // Contas: nome e saldo de agora numa linha; embaixo, desde quando soma
+  const htmlContas = contas.map(e=>`<div class="group">${linhaSaldo(e)}`
+    + `<div class="row cofreDesde"><span>${somandoDesde(e.saldoData, e.saldoEm)}</span><button type="button" class="linkBtn" data-agoraconta="${escapeHtml(e.id)}">Valor de agora</button>${contas.length>1 ? remover(e) : ''}</div></div>`).join('');
+  // Cartão em 2 linhas: nome e limite · dia do fechamento e do vencimento
+  const htmlCartoes = cartoes.map(e=>{
     const id = escapeHtml(e.id);
-    const remover = same>1 || e.tipo==='beneficio'
-      ? `<button type="button" class="linkBtn danger" data-del="${id}" aria-label="Remover ${escapeHtml(entityLabel(e))}">Remover</button>` : '';
-    const saldo = `<label class="row"><span>Saldo de agora</span><i class="unit">R$</i><input type="number" step="any" inputmode="decimal" data-id="${id}" data-f="saldoInicial" value="${e.saldoInicial||''}"></label>`
-        + `<div class="row cofreDesde"><span>${somandoDesde(e.saldoData, e.saldoEm)}</span><button type="button" class="linkBtn" data-agoraconta="${id}">Valor de agora</button>${remover}</div>`;
-    const campos = e.tipo==='cartao'
-      ? `<label class="row"><span>Limite</span><i class="unit">R$</i><input type="number" step="any" inputmode="decimal" data-id="${id}" data-f="limite" value="${e.limite||''}"></label>`
-        + `<label class="row"><span>Fatura fecha no dia</span><input type="number" min="1" max="31" inputmode="numeric" data-id="${id}" data-f="fecha" value="${e.fecha||''}"></label>`
-        + `<label class="row"><span>Fatura vence no dia</span><input type="number" min="1" max="31" inputmode="numeric" data-id="${id}" data-f="vence" value="${e.vence||''}"></label>`
-      : saldo;
-    const titulo = e.tipo==='conta' ? 'Conta' : e.tipo==='cartao' ? 'Cartão de crédito' : `Benefício · ${escapeHtml(e.grupo||'VR')}`;
-    // o nome do cartão benefício aparece só no primeiro saldo dele (mudar ali renomeia todos)
-    const primeiroDoGrupo = e.tipo==='beneficio' && ents.find(x=>x.tipo==='beneficio' && (x.grupo||'VR')===(e.grupo||'VR'))===e;
-    const grupo = primeiroDoGrupo ? `<label class="row"><span>Cartão benefício</span><input type="text" data-id="${id}" data-f="grupo" value="${escapeHtml(e.grupo||'')}" autocomplete="off"></label>` : '';
-    const mostraTitulo = e.tipo!=='beneficio' || primeiroDoGrupo;
-    if(e.tipo==='beneficio'){ // uma linha por saldo: nome à esquerda, valor de agora à direita
-      return `${mostraTitulo ? `<h4 class="groupTitle">${titulo}</h4>` : ''}<div class="group${mostraTitulo?'':' colado'}">${grupo}`
-        + `<div class="row vrSaldo"><input type="text" class="nomeSaldo" data-id="${id}" data-f="nome" value="${escapeHtml(e.nome)}" autocomplete="off" aria-label="Nome do saldo">`
-        + `<i class="unit">R$</i><input type="number" step="any" inputmode="decimal" data-id="${id}" data-f="saldoInicial" value="${e.saldoInicial||''}" aria-label="Saldo de agora (${escapeHtml(e.nome)})"></div>`
-        + `<div class="row cofreDesde"><span>${somandoDesde(e.saldoData, e.saldoEm)}</span><button type="button" class="linkBtn" data-agoraconta="${id}">Valor de agora</button>${remover}</div></div>`;
-    }
-    return `${mostraTitulo ? `<h4 class="groupTitle">${titulo}</h4>` : ''}<div class="group${mostraTitulo?'':' colado'}">${grupo}`
-      + `<label class="row"><span>${e.tipo==='beneficio'?'Nome do saldo':'Nome'}</span><input type="text" data-id="${id}" data-f="nome" value="${escapeHtml(e.nome)}" autocomplete="off"></label>${campos}`
-      + (e.tipo==='cartao' && remover ? `<div class="row cofreDesde"><span></span>${remover}</div>` : '') + '</div>';
+    return `<div class="group">`
+      + `<div class="row vrSaldo"><input type="text" class="nomeSaldo" data-id="${id}" data-f="nome" value="${escapeHtml(e.nome)}" autocomplete="off" aria-label="Nome do cartão">`
+        + `<i class="unit">limite R$</i><input type="number" step="any" inputmode="decimal" data-id="${id}" data-f="limite" value="${e.limite||''}" aria-label="Limite"></div>`
+      + `<div class="row duo"><span>Fecha · vence</span><i class="unit">dia</i><input type="number" min="1" max="31" inputmode="numeric" data-id="${id}" data-f="fecha" value="${e.fecha||''}" aria-label="Fatura fecha no dia">`
+        + `<i class="unit">dia</i><input type="number" min="1" max="31" inputmode="numeric" data-id="${id}" data-f="vence" value="${e.vence||''}" aria-label="Fatura vence no dia"></div>`
+      + (cartoes.length>1 ? `<div class="row cofreDesde"><span></span>${remover(e)}</div>` : '') + '</div>';
   }).join('');
+  // Cartão benefício: um bloco por cartão (VR), com um saldo por linha e um só "Valor de agora" para todos
+  const grupos = [...new Set(ents.filter(e=>e.tipo==='beneficio').map(e=>e.grupo||'VR'))];
+  const htmlVr = grupos.map(g=>{
+    const saldos = ents.filter(e=>e.tipo==='beneficio' && (e.grupo||'VR')===g);
+    const ref = saldos.reduce((a,e)=>(e.saldoEm||0)>(a.saldoEm||0) ? e : a, saldos[0]);
+    return `<h4 class="groupTitle">Benefício · ${escapeHtml(g)}</h4><div class="group">`
+      + `<label class="row"><span>Cartão benefício</span><input type="text" data-id="${escapeHtml(saldos[0].id)}" data-f="grupo" value="${escapeHtml(g)}" autocomplete="off"></label>`
+      + saldos.map(e=>linhaSaldo(e, `<button type="button" class="xBtn" data-del="${escapeHtml(e.id)}" aria-label="Remover ${escapeHtml(entityLabel(e))}">✕</button>`)).join('')
+      + `<div class="row cofreDesde"><span>${somandoDesde(ref.saldoData, ref.saldoEm)}</span><button type="button" class="linkBtn" data-agoragrupo="${escapeHtml(g)}">Valor de agora</button></div></div>`;
+  }).join('');
+  contasList.innerHTML = `<h4 class="groupTitle">Conta${contas.length>1?'s':''}</h4>${htmlContas}<h4 class="groupTitle">Cartão de crédito</h4>${htmlCartoes}${htmlVr}`;
   btnAddBeneficio.textContent = ents.some(e=>e.tipo==='beneficio') ? '+ Saldo VR' : '+ VR';
 }
 contasList.addEventListener('change', e=>{
@@ -486,6 +519,13 @@ contasList.addEventListener('change', e=>{
   if(f==='saldoInicial') showToast('Saldo guardado ✓ · daqui pra frente soma o que você lançar');
 });
 contasList.addEventListener('click', e=>{
+  const gr = e.target.closest('button[data-agoragrupo]');
+  if(gr){ // todos os saldos do cartão benefício passam a somar a partir de agora
+    const agora = {saldoData: todayISO(), saldoEm: Date.now()};
+    config = {...config, contas: entitiesOf(config).map(x=>x.tipo==='beneficio' && (x.grupo||'VR')===gr.dataset.agoragrupo ? {...x, ...agora} : x)};
+    saveLocalState(); renderContasSettings(); render();
+    showToast('Pronto ✓ · os saldos informados são os de agora'); return;
+  }
   const ag = e.target.closest('button[data-agoraconta]');
   if(ag){
     config = {...config, contas: entitiesOf(config).map(x=>x.id===ag.dataset.agoraconta ? {...x, saldoData: todayISO(), saldoEm: Date.now()} : x)};
@@ -523,23 +563,22 @@ function fillCfgForm(){
   cfgSalario.value=config.salario; cfgDias.value=config.dias; cfgVr.value=config.vr; cfgVt.value=config.vt;
   cfgFaculdade.value=config.faculdade; cfgCelular.value=config.celular; cfgParcelasRestantes.value=celularRestantes();
   cfgCartao.value=config.cartao; cfgInvestAlvo.value=config.investAlvo;
-  cfgMetaReserva.value=config.metaReserva; cfgMetaPatrim.value=config.metaPatrim;
   cfgCdiAnual.value=config.cdiAnual||'';
   renderContasSettings(); renderCofresSettings();
 }
-btnSaveCfg.addEventListener('click', ()=>{
+// Renda e gastos do mês: salvam sozinhos ao sair do campo (como contas e cofres), sem botão "Salvar".
+function saveCfgForm(){
   const n = el => parseFloat(el.value)||0;
-  // trocou o valor da reserva sem mexer na data: o novo valor vale a partir de hoje
   config = {
     ...config, salario:n(cfgSalario), dias:n(cfgDias), vr:n(cfgVr), vt:n(cfgVt), faculdade:n(cfgFaculdade), celular:n(cfgCelular),
     // mudou as parcelas restantes: passa a contar deste mês
     ...(n(cfgParcelasRestantes)!==celularRestantes() ? {parcelasRestantes:n(cfgParcelasRestantes), parcelasDesde:curMonth()} : {}),
-    cartao:n(cfgCartao), investAlvo:n(cfgInvestAlvo),
-    metaReserva:n(cfgMetaReserva), metaPatrim:n(cfgMetaPatrim), cdiAnual:n(cfgCdiAnual)||13.65
+    cartao:n(cfgCartao), investAlvo:n(cfgInvestAlvo), cdiAnual:n(cfgCdiAnual)||13.65
   };
   saveLocalState(); render();
-  showToast('Alterações salvas ✓');
-});
+  showToast('Salvo ✓');
+}
+[...cfgGroup.querySelectorAll('input'), cfgCdiAnual].forEach(inp=>inp.addEventListener('change', saveCfgForm));
 
 // ---- Início ----
 function setRing(ringEl, textEl, ratio){
@@ -613,7 +652,7 @@ function renderGeral(){
   }).join('');
 
   // 5) Resultado do mês: tudo que foi gasto, na conta, no cartão ou no VR
-  heroMonth.textContent = monthLabel(selectedMonth);
+  heroMonth.textContent = selectedMonth.slice(0,4)===curMonth().slice(0,4) ? monthLabel(selectedMonth).replace(/ de \d{4}$/,'') : monthLabel(selectedMonth);
   hSaldo.textContent = fmt(S.resultado);
   hEntradas.textContent = fmt(S.entradas); hSaidas.textContent = fmt(S.saidas);
   const neutros = neutralSummary(transactions, selectedMonth);
@@ -625,11 +664,16 @@ function renderGeral(){
     ? (S.saidas>S.entradas ? 'gastou mais do que entrou' : `${pct(S.saidas/S.entradas)} gasto`)
     : (S.saidas>0 ? 'Sem entradas neste mês' : '');
 
-  const recursos = config.salario + config.vr*config.dias + config.vt*config.dias;
-  const despesas = config.faculdade + config.celular + config.cartao + config.investAlvo;
+  // Plano: só o salário é dinheiro livre; VR e VT ficam no cartão benefício. O celular quitado sai dos fixos.
+  const recursos = config.salario;
+  const beneficios = (config.vr + config.vt)*config.dias;
+  const despesas = config.faculdade + (celularRestantes()>0 ? config.celular : 0) + config.cartao + config.investAlvo;
   vRecursos.textContent = fmt(recursos);
   vDespesas.textContent = fmt(despesas);
   vSaldoPlan.textContent = fmt(recursos-despesas);
+  planPill.textContent = recursos>0 ? `${pct(despesas/recursos)} do salário` : '';
+  vBenef.hidden = !(beneficios>0);
+  vBenef.textContent = `+ VR e VT ${fmt(beneficios)} no cartão benefício (não entram na sobra).`;
 
 
   renderCategories();
@@ -788,30 +832,45 @@ function renderLancamentos(){
 
 // ---- Planejar: orçamento restante ----
 const FIXED_TARGETS = ['Faculdade','Celular','Cartão','Investimentos'];
-const TARGET_LABEL = {'Cartão':'Compras no crédito (teto)'}; // a chave continua "Cartão" (config.cartao) para não perder o valor salvo
-const META_CATS = ['Moradia','Alimentação','Transporte','Saúde','Compras','Taxas e impostos','Transferências','Reserva','Outros'];
+const TARGET_LABEL = {'Cartão':'No crédito', 'Investimentos':'Guardado'}; // a chave continua "Cartão" (config.cartao) para não perder o valor salvo
+const META_CATS = ['Moradia','Alimentação','Transporte','Saúde','Compras','Lazer','Taxas e impostos','Transferências','Outros'];
 function renderBudgetChart(){
   const targets = {Faculdade:config.faculdade, Celular:config.celular, Cartão:config.cartao, Investimentos:config.investAlvo, ...(config.metas||{})};
   const spent = {};
-  // dinheiro guardado não é gasto, mas conta para a meta de Investimentos (e de Reserva, se houver)
-  const monthOut = transactions.filter(t=>t.tipo==='Saída'&&(!isNeutral(t)||['Reserva','Investimentos'].includes(t.categoria))&&(t.data||'').startsWith(selectedMonth));
+  const monthOut = transactions.filter(t=>t.tipo==='Saída'&&!isNeutral(t)&&(t.data||'').startsWith(selectedMonth));
   monthOut.forEach(t=>{ const c = t.categoria||'Outros'; spent[c] = (spent[c]||0) + (Number(t.valor)||0); });
   spent['Cartão'] = sum(monthOut, t=>t.forma==='Crédito' ? (Number(t.valor)||0) : 0); // o teto do cartão vale para tudo que foi no crédito
+  // Meta de investimento: tudo que foi para QUALQUER cofre no mês (Reserva ou Investimentos), menos os resgates.
+  // Dinheiro guardado não é gasto, então não entra nas outras metas.
+  const G = guardadoNoMes(transactions, selectedMonth);
+  spent['Investimentos'] = Math.max(G.liquido, 0);
+  const detalhe = {Investimentos: G.resgates>0 ? `guardou ${fmt(G.aportes)} · resgatou ${fmt(G.resgates)}` : ''};
   const rows = Object.entries(targets).map(([category,target])=>{
     const used = spent[category]||0;
     const ratio = target>0 ? used/target : 0;
     const remaining = target-used;
+    // guardar é o contrário de gastar: passar da meta é bom (verde), faltar é o aviso
+    if(category==='Investimentos'){
+      const ok = target>0 && used>=target;
+      const fill = ok ? 'achieved' : '';
+      const txt = target<=0 ? '' : ok ? (used>target ? `meta batida (+${fmt(used-target)})` : 'meta batida') : `faltam ${fmt(target-used)}`;
+      return `<div class="budgetRow"><div class="budgetHead"><span>${escapeHtml(TARGET_LABEL[category])}<em class="money">${fmt(used)} de ${fmt(target)}</em></span>`
+        + `<small class="money ${ok?'':'near'}">${txt}</small></div>`
+        + (detalhe[category] ? `<small class="budgetSub money">${detalhe[category]}</small>` : '')
+        + `<div class="bar"><div class="${fill}" style="width:${Math.min(ratio,1)*100}%"></div></div></div>`;
+    }
     const over = remaining<0, done = !over && target>0 && remaining===0, near = !over && !done && ratio>=0.9;
     const state = over ? 'over' : near ? 'near' : '';
     const fillCls = over ? 'overfill' : near ? 'warnfill' : done ? 'achieved' : '';
-    const text = over ? `excedeu ${fmt(Math.abs(remaining))}` : done ? 'no valor planejado' : `restam ${fmt(remaining)}`;
+    const text = over ? `passou ${fmt(Math.abs(remaining))}` : done ? 'no limite' : `restam ${fmt(remaining)}`;
     return `<div class="budgetRow"><div class="budgetHead"><span>${escapeHtml(TARGET_LABEL[category]||category)}<em class="money">${fmt(used)} de ${fmt(target)}</em></span>`
       + `<small class="money ${state}">${text}</small></div>`
+      + (detalhe[category] ? `<small class="budgetSub money">${detalhe[category]}</small>` : '')
       + `<div class="bar"><div class="${fillCls}" style="width:${Math.min(ratio,1)*100}%"></div></div></div>`;
   }).join('');
   const semMeta = Object.entries(spent).filter(([c,v])=>v>0 && !(c in targets)).sort((a,b)=>b[1]-a[1]);
   budgetChart.innerHTML = rows + (semMeta.length
-    ? `<div class="budgetExtra">Gastos sem meta neste mês: ${semMeta.slice(0,6).map(([c,v])=>`${escapeHtml(c)} <span class="money">${fmt(v)}</span>`).join(' · ')}. Crie uma meta abaixo.</div>` : '');
+    ? `<div class="budgetExtra">Sem meta: ${semMeta.slice(0,3).map(([c,v])=>`${escapeHtml(c)} <span class="money">${fmt(v)}</span>`).join(' · ')}${semMeta.length>3 ? ` e mais ${semMeta.length-3}` : ''}.</div>` : '');
 }
 
 // ---- Metas por categoria ----
@@ -889,8 +948,6 @@ function reanalisar(){
 btnReanalisar.addEventListener('click', ()=>{ moreSheet.close(); reanalisar(); });
 
 // ---- Classificar o que está em "Outros": agrupa por estabelecimento, você escolhe a categoria uma vez ----
-const CAT_SAIDA = ['Alimentação','Transporte','Moradia','Saúde','Compras','Lazer','Faculdade','Celular','Taxas e impostos','Transferências','Investimentos','Reserva','Fatura paga','Transferência própria','Outros'];
-const CAT_ENTRADA = ['Salário','VR','VT','Rendimentos','Transferências','Resgate','Transferência própria','Outros'];
 function outrosGroups(){
   const map = new Map();
   for(const t of transactions){
@@ -943,9 +1000,11 @@ function renderParcelas(){
   const linhas = [];
   // Se a parcela do celular já vem na fatura (categoria Celular com "n/total"), não repete a linha manual.
   const celularNaFatura = transactions.some(t=>t.categoria==='Celular' && t.tipo==='Saída' && parseInstallment(t.descricao));
-  if(config.celular>0 && !celularNaFatura) linhas.push(`<div><span>Celular · ${cel ? `${cel} restante${cel===1?'':'s'}` : 'quitado'}</span><b class="money">${cel ? fmt(config.celular)+'/mês' : '—'}</b></div>`);
-  sch.itens.slice(0,3).forEach(i=>linhas.push(`<div><span>${escapeHtml(i.descricao.replace(/\s*\d{1,2}\s*\/\s*\d{1,2}\s*$/,''))} · ${i.restantes} restante${i.restantes===1?'':'s'}</span><b class="money">${fmt(i.valor)}/mês</b></div>`));
-  if(sch.itens.length>3) linhas.push(`<div><span>e mais ${sch.itens.length-3} compra(s) parcelada(s)</span><b class="money">${fmt(sch.total)} no total</b></div>`);
+  if(config.celular>0 && !celularNaFatura) linhas.push(`<div><span>Celular</span><b class="money">${cel ? `${cel}× ${fmt(config.celular)}` : 'quitado'}</b></div>`);
+  // nome sem o "3/10" e sem o "Parcela" que vem nas faturas importadas
+  const nomeParcela = d => d.replace(/\s*\d{1,2}\s*\/\s*\d{1,2}\s*$/,'').replace(/[\s\-–·]*\b(parcela|parc)\.?\s*$/i,'').trim();
+  sch.itens.slice(0,3).forEach(i=>linhas.push(`<div><span title="${escapeHtml(i.descricao)}">${escapeHtml(nomeParcela(i.descricao))}</span><b class="money">${i.restantes}× ${fmt(i.valor)}</b></div>`));
+  if(sch.itens.length>3) linhas.push(`<div><span>Total que falta (+${sch.itens.length-3} compra${sch.itens.length-3===1?'':'s'})</span><b class="money">${fmt(sch.total)}</b></div>`);
   parcelasPanel.hidden = !linhas.length;
   pfList.innerHTML = linhas.join('');
 }
@@ -1380,7 +1439,7 @@ btnIosHintClose.addEventListener('click', ()=>{
 // ---- Render geral ----
 
 // ---- Sincronização entre aparelhos (criptografada; veja docs/sincronizacao.md) ----
-const APP_VERSION = 'v32'; // igual ao cache do sw.js
+const APP_VERSION = 'v33'; // igual ao cache do sw.js
 const SYNC_KEY = 'meu-financeiro-sync';
 let syncCfg = null, syncTimer = null, syncBusy = false, syncMsg = {text:'', err:false};
 function loadSyncCfg(){ try{ syncCfg = JSON.parse(localStorage.getItem(SYNC_KEY)||'null'); }catch(e){ syncCfg = null; } }

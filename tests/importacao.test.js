@@ -696,3 +696,15 @@ test('rendimento líquido: IR regressivo, IOF nos primeiros dias e cofre isento'
   assert.deepEqual(lib.rendimentoLiquido(100, 10, true), { iof: 0, ir: 0, aliquota: 0, liquido: 100 });
   assert.equal(lib.rendimentoLiquido(-5, 400).liquido, 0);
 });
+
+test('guardado no mês soma qualquer cofre (Reserva ou Investimentos) e desconta resgates', () => {
+  const t = [
+    { data: '2026-12-02', valor: 200, tipo: 'Saída', categoria: 'Reserva', pago: 'Sim' },
+    { data: '2026-12-03', valor: 300, tipo: 'Saída', categoria: 'Investimentos', pago: 'Sim' },
+    { data: '2026-12-04', valor: 50, tipo: 'Entrada', categoria: 'Resgate', pago: 'Sim' },
+    { data: '2026-12-05', valor: 999, tipo: 'Saída', categoria: 'Reserva', pago: 'Não' }, // não pago: não conta
+    { data: '2026-11-30', valor: 400, tipo: 'Saída', categoria: 'Investimentos', pago: 'Sim' }, // outro mês
+    { data: '2026-12-06', valor: 80, tipo: 'Saída', categoria: 'Alimentação', pago: 'Sim' },
+  ];
+  assert.deepEqual(lib.guardadoNoMes(t, '2026-12'), { aportes: 500, resgates: 50, liquido: 450 });
+});

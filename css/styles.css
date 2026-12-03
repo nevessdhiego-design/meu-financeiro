@@ -509,3 +509,30 @@ html:has(#splash){overflow:hidden;}
 .row>span:has(+input[type="text"]){flex:0 0 auto;}
 .addRow .btn{padding:10px 8px;font-size:.88rem;}
 #cofresList .group+.group{margin-top:10px;}
+/* parcelas: nome longo encurta com "…" em vez de empurrar a linha para fora do card */
+.pfList{grid-template-columns:minmax(0,1fr);}
+.pfList>div{min-width:0;}
+.pfList b{flex:none;white-space:nowrap;}
+.tituloNota{margin-left:6px;font-size:.7rem;font-weight:500;letter-spacing:0;text-transform:none;}
+.budgetSub{display:block;margin:-2px 0 4px;font-size:.72rem;color:var(--muted);}
+/* Planejar compacto (v33) */
+.row.duo input{flex:0 1 72px;width:72px;}
+.row.duo .unit+input{margin-left:0;}
+.cdiGroup{margin-top:10px;}
+.planned #budgetChart{margin-top:10px;padding-top:6px;border-top:1px solid var(--line);}
+.planned #budgetChart:empty{display:none;}
+.planned .hint{margin-top:6px;}
+#view-plan .note{margin:6px 6px 0;text-align:left;}
+#view-plan .groupTitle{margin-top:18px;}
+.planned .budgetRow{padding:7px 0;}
+.planned .budgetHead{margin-bottom:4px;font-size:.86rem;align-items:baseline;}
+.planned .budgetHead span em{display:block;margin-top:0;}
+.planned .budgetHead>span{min-width:0;}
+.planned .bar{height:5px;}
+.planned .budgetExtra{margin-top:6px;font-size:.76rem;}
+.row.vrSaldo select{flex:0 1 auto;}
+.row.duo .unit{white-space:nowrap;}
+.row.duo input+input{margin-left:8px;}
+.xBtn{flex:none;width:28px;height:28px;margin-left:4px;border-radius:50%;color:var(--muted);font-size:.8rem;}
+.xBtn:hover{background:var(--track);color:var(--neg);}
+#contasList .group+.group{margin-top:8px;}

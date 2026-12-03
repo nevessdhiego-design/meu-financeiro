@@ -939,6 +939,20 @@
     if (t.categoria === 'Investimentos') return cofres.find((c) => c.patrimonio && !c.emergencia) || cofres.find((c) => !c.emergencia) || emerg;
     return emerg;
   }
+  // Quanto foi guardado nos cofres no mês (qualquer cofre: Reserva ou Investimentos), menos o que foi resgatado.
+  // É o que conta para a meta mensal de investimento. Lançamento "não pago" não conta.
+  function guardadoNoMes(transactions, month) {
+    let aportes = 0, resgates = 0;
+    for (const t of transactions) {
+      if (!String(t.data || '').startsWith(month) || t.pago === 'Não') continue;
+      const v = Number(t.valor) || 0;
+      const cofre = t.categoria === 'Reserva' || t.categoria === 'Investimentos';
+      if (cofre && t.tipo === 'Saída') aportes += v;
+      else if ((cofre || t.categoria === 'Resgate') && t.tipo === 'Entrada') resgates += v;
+    }
+    return { aportes, resgates, liquido: aportes - resgates };
+  }
+
   // Quanto sobra do rendimento se resgatar hoje (estimativa). Renda fixa com IR (CDB, Tesouro, caixinhas): IOF regressivo
   // nos primeiros 29 dias e IR pela tabela regressiva (22,5% até 180 dias, 20% até 360, 17,5% até 720, 15% depois).
   // Isento (LCI, LCA, poupança): nada sai. "dias" = desde a aplicação.
@@ -1099,7 +1113,7 @@
   }
 
   return {
-    fixCartaoCategory, applyToInstallments, aliquotaIR, rendimentoLiquido,
+    fixCartaoCategory, applyToInstallments, aliquotaIR, rendimentoLiquido, guardadoNoMes,
     fmt, pct, escapeHtml, pad2, todayISO, curMonth, shiftMonth, monthLabel, monthShort,
     normalizeText, normalizeImportText, parseImportNumber, parseImportDate,
     monthlyTotals, matchesSearch, daysBetween, backupStatus, dayLabel, groupByDay, categoryTotals,

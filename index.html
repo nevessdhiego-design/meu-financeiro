@@ -145,7 +145,7 @@ if(document.readyState==='complete')ready();else window.addEventListener('load',
           </div>
           <p class="hint" id="neutrosNote" hidden></p>
           <div class="followup" id="parcelasPanel">
-            <h4 class="groupTitle">Parcelas</h4>
+            <h4 class="groupTitle">Parcelas <small class="tituloNota">que faltam × valor</small></h4>
             <div class="pfList" id="pfList"></div>
           </div>
         </article>
@@ -206,33 +206,27 @@ if(document.readyState==='complete')ready();else window.addEventListener('load',
     <!-- PLANEJAR -->
     <section class="view" id="view-plan" aria-label="Planejar">
       <article class="panel planned">
-        <h3>Planejado do mês</h3>
-        <dl class="kv">
-          <div><dt>Recursos</dt><dd class="money" id="vRecursos">—</dd></div>
-          <div><dt>Despesas fixas</dt><dd class="money" id="vDespesas">—</dd></div>
-          <div class="total"><dt>Saldo planejado</dt><dd class="money" id="vSaldoPlan">—</dd></div>
-        </dl>
-        <p class="hint">Isto é o plano, não o que aconteceu. O que aconteceu está no Início.</p>
-      </article>
-
-      <article class="panel">
-        <h3>Orçamento restante</h3>
+        <div class="panelHead"><h3>Plano do mês</h3><span class="monthPill" id="planPill"></span></div>
+        <div class="resStrip">
+          <div class="resMain"><small>Sobra planejada</small><strong class="money" id="vSaldoPlan">—</strong></div>
+          <div><small>Salário</small><strong class="money" id="vRecursos">—</strong></div>
+          <div><small>Fixos</small><strong class="money" id="vDespesas">—</strong></div>
+        </div>
+        <p class="hint" id="vBenef" hidden></p>
         <div id="budgetChart"></div>
       </article>
 
-      <h4 class="groupTitle groupMain">Contas e cartões</h4>
-      <p class="note">Cada conta e cada cartão tem o seu saldo e nunca são somados. Em cada conta e em cada saldo do VR, digite o saldo que aparece no banco agora: daqui pra frente o app soma o que você lançar. Compras no crédito não mexem na conta; só o pagamento da fatura. Gastos com a forma "Benefício" saem do VR, não da conta.</p>
-      <div id="contasList"></div>
-      <div class="addRow">
-        <button type="button" class="btn soft" id="btnAddConta">+ Conta</button>
-        <button type="button" class="btn soft" id="btnAddCartao">+ Cartão</button>
-        <button type="button" class="btn soft" id="btnAddBeneficio">+ VR</button>
+      <h4 class="groupTitle groupMain">Renda e gastos do mês <small class="tituloNota">salva sozinho</small></h4>
+      <div class="group" id="cfgGroup">
+        <label class="row"><span>Salário</span><i class="unit">R$</i><input type="number" id="cfgSalario" inputmode="decimal" step="any"></label>
+        <div class="row duo"><span>VR · VT por dia</span><i class="unit">R$</i><input type="number" id="cfgVr" inputmode="decimal" step="any" aria-label="VR por dia útil"><i class="unit">R$</i><input type="number" id="cfgVt" inputmode="decimal" step="any" aria-label="VT por dia útil"></div>
+        <label class="row"><span>Dias úteis</span><input type="number" id="cfgDias" inputmode="numeric"></label>
+        <label class="row"><span>Faculdade</span><i class="unit">R$</i><input type="number" id="cfgFaculdade" inputmode="decimal" step="any"></label>
+        <div class="row duo"><span>Celular</span><i class="unit">R$</i><input type="number" id="cfgCelular" inputmode="decimal" step="any" aria-label="Parcela do celular"><i class="unit">×</i><input type="number" id="cfgParcelasRestantes" inputmode="numeric" aria-label="Parcelas restantes"></div>
+        <label class="row"><span>Teto no crédito</span><i class="unit">R$</i><input type="number" id="cfgCartao" inputmode="decimal" step="any"></label>
+        <label class="row"><span>Guardar por mês</span><i class="unit">R$</i><input type="number" id="cfgInvestAlvo" inputmode="decimal" step="any"></label>
       </div>
-
-      <h4 class="groupTitle groupMain">Cofres</h4>
-      <p class="note">Coloque o valor que cada cofrinho tem agora: daqui pra frente o app soma o que você lançar (saída com Reserva ou Investimentos) e tira os resgates.</p>
-      <div id="cofresList"></div>
-      <div class="addRow"><button type="button" class="btn soft" id="btnAddCofre">+ Cofre</button></div>
+      <p class="note">"Guardar por mês" soma tudo o que vai para os cofres (Reserva ou Investimentos), menos resgates.</p>
 
       <h4 class="groupTitle">Metas por categoria</h4>
       <div class="group" id="metasGroup">
@@ -244,31 +238,21 @@ if(document.readyState==='complete')ready();else window.addEventListener('load',
         </div>
       </div>
 
-      <h4 class="groupTitle">Renda</h4>
-      <div class="group">
-        <label class="row"><span>Salário mensal</span><i class="unit">R$</i><input type="number" id="cfgSalario" inputmode="decimal" step="any"></label>
-        <label class="row"><span>Dias úteis no mês</span><input type="number" id="cfgDias" inputmode="numeric"></label>
-        <label class="row"><span>VR por dia útil</span><i class="unit">R$</i><input type="number" id="cfgVr" inputmode="decimal" step="any"></label>
-        <label class="row"><span>VT por dia útil</span><i class="unit">R$</i><input type="number" id="cfgVt" inputmode="decimal" step="any"></label>
+      <h4 class="groupTitle groupMain">Contas e cartões</h4>
+      <p class="note">Digite o saldo de agora: o app soma o que você lançar depois. Crédito só sai da conta ao pagar a fatura; "Benefício" sai do VR.</p>
+      <div id="contasList"></div>
+      <div class="addRow">
+        <button type="button" class="btn soft" id="btnAddConta">+ Conta</button>
+        <button type="button" class="btn soft" id="btnAddCartao">+ Cartão</button>
+        <button type="button" class="btn soft" id="btnAddBeneficio">+ VR</button>
       </div>
 
-      <h4 class="groupTitle">Gastos planejados</h4>
-      <div class="group">
-        <label class="row"><span>Faculdade</span><i class="unit">R$</i><input type="number" id="cfgFaculdade" inputmode="decimal" step="any"></label>
-        <label class="row"><span>Parcela do celular</span><i class="unit">R$</i><input type="number" id="cfgCelular" inputmode="decimal" step="any"></label>
-        <label class="row"><span>Parcelas restantes hoje</span><input type="number" id="cfgParcelasRestantes" inputmode="numeric"></label>
-        <label class="row"><span>Compras no crédito (teto)</span><i class="unit">R$</i><input type="number" id="cfgCartao" inputmode="decimal" step="any"></label>
-        <label class="row"><span>Investimento (alvo)</span><i class="unit">R$</i><input type="number" id="cfgInvestAlvo" inputmode="decimal" step="any"></label>
-      </div>
+      <h4 class="groupTitle groupMain">Cofres</h4>
+      <p class="note">Valor de agora + o que você guardar (Reserva ou Investimentos) − resgates, rendendo o % do CDI.</p>
+      <div id="cofresList"></div>
+      <div class="group cdiGroup"><label class="row"><span>CDI anual sem internet</span><i class="unit">%</i><input type="number" id="cfgCdiAnual" inputmode="decimal" step="any"></label></div>
+      <div class="addRow"><button type="button" class="btn soft" id="btnAddCofre">+ Cofre</button></div>
 
-      <h4 class="groupTitle">Metas</h4>
-      <div class="group">
-        <label class="row"><span>Meta da reserva</span><i class="unit">R$</i><input type="number" id="cfgMetaReserva" inputmode="decimal" step="any"></label>
-        <label class="row"><span>CDI anual sem internet</span><i class="unit">%</i><input type="number" id="cfgCdiAnual" inputmode="decimal" step="any"></label>
-        <label class="row"><span>Meta do patrimônio</span><i class="unit">R$</i><input type="number" id="cfgMetaPatrim" inputmode="decimal" step="any"></label>
-      </div>
-
-      <button type="button" class="btn primary saveCfg" id="btnSaveCfg">Salvar alterações</button>
       <p class="note"><strong>Sem conta e sem servidor.</strong> Os dados ficam neste aparelho. Use <b>Mais → Fazer backup</b> para guardar uma cópia.</p>
     </section>
   </main>
