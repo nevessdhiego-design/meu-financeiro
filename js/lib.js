@@ -819,15 +819,17 @@
   }
   // Cartão benefício (VR, VA...): cada saldo dele é uma entidade { id, nome, tipo: 'beneficio', grupo: 'VR', saldoInicial, saldoData }.
   function entitiesOf(config) {
-    const list = Array.isArray(config.contas) ? config.contas.filter((e) => e && e.id && (e.tipo === 'conta' || e.tipo === 'cartao' || e.tipo === 'beneficio')) : [];
+    const list = Array.isArray(config.contas) ? config.contas.filter((e) => e && e.id && (e.tipo === 'conta' || e.tipo === 'cartao' || e.tipo === 'beneficio' || e.tipo === 'dinheiro')) : [];
     const def = defaultEntities(config);
     if (!list.some((e) => e.tipo === 'conta')) list.unshift(def[0]);
     if (!list.some((e) => e.tipo === 'cartao')) list.push(def[1]);
     return list;
   }
-  // Onde o lançamento acontece: no cartão (crédito), no benefício (forma Benefício, se houver um cadastrado) ou na conta.
+  // Onde o lançamento acontece: no cartão (crédito), no benefício (forma Benefício, se houver um cadastrado),
+  // na carteira (Dinheiro, se houver uma: dinheiro em espécie não mexe na conta do banco) ou na conta.
   function kindOf(t, entities) {
     if (t.forma === 'Crédito') return 'cartao';
+    if (t.forma === 'Dinheiro' && entities.some((e) => e.tipo === 'dinheiro')) return 'dinheiro';
     if (t.forma === 'Benefício' && entities.some((e) => e.tipo === 'beneficio')) return 'beneficio';
     return 'conta';
   }

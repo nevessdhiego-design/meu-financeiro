@@ -708,3 +708,19 @@ test('guardado no mês soma qualquer cofre (Reserva ou Investimentos) e desconta
   ];
   assert.deepEqual(lib.guardadoNoMes(t, '2026-12'), { aportes: 500, resgates: 50, liquido: 450 });
 });
+
+test('dinheiro em espécie fica na carteira e não mexe na conta do banco', () => {
+  const config = { contas: [
+    { id: 'k1', nome: 'Conta', tipo: 'conta', saldoInicial: 1000, saldoData: '2026-12-01' },
+    { id: 'w1', nome: 'Carteira', tipo: 'dinheiro', saldoInicial: 100, saldoData: '2026-12-01' },
+  ] };
+  const t = [
+    { id: 'a', data: '2026-12-02', valor: 30, tipo: 'Saída', categoria: 'Alimentação', forma: 'Dinheiro', pago: 'Sim' },
+    { id: 'b', data: '2026-12-02', valor: 200, tipo: 'Saída', categoria: 'Moradia', forma: 'Pix', pago: 'Sim' },
+  ];
+  const conta = lib.accountsOverview(t, config, '2026-12-03', 'conta')[0], carteira = lib.accountsOverview(t, config, '2026-12-03', 'dinheiro')[0];
+  assert.equal(conta.saldo, 800);
+  assert.equal(carteira.saldo, 70);
+  // sem carteira cadastrada, o dinheiro continua na conta (comportamento antigo)
+  assert.equal(lib.kindOf({ forma: 'Dinheiro' }, [{ tipo: 'conta' }]), 'conta');
+});

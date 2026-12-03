@@ -52,7 +52,7 @@
   }
 
   // ---- Mesclagem ----
-  // Estado sincronizado: { transactions, tombstones: {id: quando}, config, configUpdatedAt, rules }.
+  // Estado sincronizado: { transactions, tombstones: {id: quando}, config, configUpdatedAt, configStamps, rules }.
   // Cada lançamento tem u (quando mudou); o mais novo ganha. Apagar vira "lápide" (tombstone): vale se for
   // mais nova que a última edição. A mesma importação feita em dois aparelhos (mesmo identificador do banco) vira uma só.
   function canon(value) {
@@ -62,6 +62,56 @@
   }
   const signature = (state) => JSON.stringify(canon(state));
   const isDemo = (t) => String(t.id).startsWith('demo_');
+
+  // ---- Configuração campo a campo ----
+  // configStamps = { campo: quando mudou }. Contas e cofres têm data por item ('contas#id', 'cofres#id'), e remover
+  // um item também ganha data: assim mudar o salário no celular e um cofre no notebook não apaga um ao outro.
+  const ITEM_LISTS = ['contas', 'cofres'];
+  const isItemList = (k, a, b) => ITEM_LISTS.includes(k) && (Array.isArray(a) || Array.isArray(b));
+  const byItemId = (list) => new Map((Array.isArray(list) ? list : []).filter((i) => i && i.id).map((i) => [i.id, i]));
+  const same = (a, b) => JSON.stringify(canon(a)) === JSON.stringify(canon(b));
+
+  function stampConfig(prev, next, stamps, now = Date.now()) {
+    const out = { ...(stamps || {}) }, p = prev || {}, n = next || {};
+    for (const k of new Set([...Object.keys(p), ...Object.keys(n)])) {
+      if (isItemList(k, p[k], n[k])) {
+        const pm = byItemId(p[k]), nm = byItemId(n[k]);
+        for (const id of new Set([...pm.keys(), ...nm.keys()])) if (!same(pm.get(id), nm.get(id))) out[`${k}#${id}`] = now;
+      } else if (!same(p[k], n[k])) out[k] = now;
+    }
+    return out;
+  }
+  // Aparelho com versão antiga (sem configStamps): cada campo vale a data da última vez que a configuração mudou.
+  function stampsOf(state) {
+    if (state.configStamps && typeof state.configStamps === 'object') return state.configStamps;
+    const s = {}, ts = state.configUpdatedAt || 0, c = state.config || {};
+    for (const [k, v] of Object.entries(c)) {
+      if (isItemList(k, v)) for (const id of byItemId(v).keys()) s[`${k}#${id}`] = ts;
+      else s[k] = ts;
+    }
+    return s;
+  }
+  function mergeConfig(local, remote) {
+    const lc = local.config || {}, rc = remote.config || {}, ls = stampsOf(local), rs = stampsOf(remote);
+    const config = {};
+    for (const k of new Set([...Object.keys(lc), ...Object.keys(rc)])) {
+      if (isItemList(k, lc[k], rc[k])) {
+        const lm = byItemId(lc[k]), rm = byItemId(rc[k]);
+        const ids = [...lm.keys(), ...[...rm.keys()].filter((id) => !lm.has(id))];
+        config[k] = ids.map((id) => {
+          const key = `${k}#${id}`, l = lm.get(id), r = rm.get(id), tl = ls[key] || 0, tr = rs[key] || 0;
+          return tr === tl ? (l || r) : tr > tl ? r : l; // empate: fica o que existe (remover sempre tem data)
+        }).filter(Boolean);
+      } else {
+        const remoteWins = (rs[k] || 0) > (ls[k] || 0);
+        const v = remoteWins ? (k in rc ? rc[k] : lc[k]) : (k in lc ? lc[k] : rc[k]);
+        if (v !== undefined) config[k] = v;
+      }
+    }
+    const configStamps = { ...rs };
+    for (const [k, t] of Object.entries(ls)) configStamps[k] = Math.max(configStamps[k] || 0, t);
+    return { config, configStamps };
+  }
 
   function mergeStates(local, remote, now = Date.now()) {
     const tomb = {};
@@ -81,11 +131,12 @@
       if (!byRef.has(key)) byRef.set(key, t); // fica o de menor id: todos os aparelhos escolhem o mesmo
     }
     const transactions = [...byRef.values()].sort((a, b) => String(a.data || '').localeCompare(String(b.data || '')) || String(a.id).localeCompare(String(b.id)));
-    const useRemoteConfig = (remote.configUpdatedAt || 0) > (local.configUpdatedAt || 0);
+    const { config, configStamps } = mergeConfig(local, remote);
     return {
       transactions,
       tombstones: tomb,
-      config: (useRemoteConfig ? remote.config : local.config) || remote.config || local.config || {},
+      config,
+      configStamps,
       configUpdatedAt: Math.max(local.configUpdatedAt || 0, remote.configUpdatedAt || 0),
       rules: { ...(remote.rules || {}), ...(local.rules || {}) },
     };
@@ -97,6 +148,7 @@
       tombstones: state.tombstones || {},
       config: state.config || {},
       configUpdatedAt: state.configUpdatedAt || 0,
+      ...(state.configStamps ? { configStamps: state.configStamps } : {}),
       rules: state.rules || {},
     };
   }
@@ -235,5 +287,5 @@ grant execute on function public.mf_put(uuid, text, bigint) to anon;
 notify pgrst, 'reload schema';
 `;
 
-  return { SQL_SETUP, normalizeUrl, deriveKey, exportKey, importKey, encryptJSON, decryptJSON, mergeStates, normalize, signature, makePairCode, parsePairCode, validUrl, createClient, syncOnce, toB64, fromB64 };
+  return { SQL_SETUP, normalizeUrl, deriveKey, exportKey, importKey, encryptJSON, decryptJSON, mergeStates, mergeConfig, stampConfig, stampsOf, normalize, signature, makePairCode, parsePairCode, validUrl, createClient, syncOnce, toB64, fromB64 };
 });

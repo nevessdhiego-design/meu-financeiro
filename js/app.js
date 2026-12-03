@@ -17,6 +17,7 @@ let tipoFilter = '';
 let viewFilter = ''; // '', 'conta', 'cartao', 'beneficio' ou 'neutros'
 let tombstones = {}; // lançamentos apagados (para a sincronização saber que foram apagados)
 let configUpdatedAt = 0;
+let configStamps = {}; // quando cada campo da configuração mudou (para mesclar dois aparelhos campo a campo)
 let categoryRules = {}; // categorias que o Dhiego ensinou: { 'Saída:padaria joao': 'Alimentação' }
 
 // Valores iniciais fictícios: o app não traz dados reais de ninguém.
@@ -34,11 +35,15 @@ const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 const sum = (list, fn) => list.reduce((total, item) => total + fn(item), 0);
 
 function ensureEntities(){
-  if(Array.isArray(config.contas) && config.contas.length) return;
-  const ents = defaultEntities(config);
-  const pagas = {};
-  Object.entries(config.faturasPagas||{}).forEach(([k,v])=>{ pagas[k.includes('|') ? k : 'cartao1|'+k] = v; });
-  config = {...config, contas: ents, faturasPagas: pagas};
+  if(!(Array.isArray(config.contas) && config.contas.length)){
+    const ents = defaultEntities(config);
+    const pagas = {};
+    Object.entries(config.faturasPagas||{}).forEach(([k,v])=>{ pagas[k.includes('|') ? k : 'cartao1|'+k] = v; });
+    config = {...config, contas: ents, faturasPagas: pagas};
+  }
+  // Dinheiro em espécie tem saldo próprio (carteira) e não mexe na conta do banco. Começa hoje, em zero.
+  if(!config.contas.some(e=>e && e.tipo==='dinheiro'))
+    config = {...config, contas: [...config.contas, {id:'carteira1', nome:'Carteira', tipo:'dinheiro', saldoInicial:0, saldoData: todayISO(), saldoEm: Date.now()}]};
 }
 
 // Cofres: na primeira vez, a reserva antiga vira o cofre "Reserva de emergência". Cofre sem data começa hoje.
@@ -62,6 +67,7 @@ function loadLocalState(){
     if(saved.tombstones && typeof saved.tombstones==='object') tombstones = saved.tombstones;
     if(saved.configUpdatedAt) configUpdatedAt = saved.configUpdatedAt;
     ensureEntities(); ensureReserva();
+    configStamps = saved.configStamps && typeof saved.configStamps==='object' ? saved.configStamps : FinSync.stampsOf({config, configUpdatedAt});
   }catch(e){ console.warn('Não foi possível ler os dados locais', e); }
 }
 // Cada lançamento guarda u (quando mudou) e apagar deixa uma "lápide": é isso que permite mesclar dois aparelhos.
@@ -72,11 +78,11 @@ function stampChanges(){
   const now = Date.now(), ids = new Set();
   transactions.forEach(t=>{ ids.add(t.id); if(snapTx.get(t.id)!==sigOf(t)) t.u = now; });
   for(const id of snapTx.keys()) if(!ids.has(id) && !String(id).startsWith('demo_')) tombstones[id] = now;
-  if(JSON.stringify(config)!==snapCfg) configUpdatedAt = now;
+  if(JSON.stringify(config)!==snapCfg){ configUpdatedAt = now; configStamps = FinSync.stampConfig(JSON.parse(snapCfg||'{}'), config, configStamps, now); }
   resetSnapshots();
 }
 function persistRaw(){
-  try{ localStorage.setItem(STORAGE_KEY, JSON.stringify({config,transactions,firstUseMonth:firstUseMonthValue,rules:categoryRules,tombstones,configUpdatedAt})); }
+  try{ localStorage.setItem(STORAGE_KEY, JSON.stringify({config,transactions,firstUseMonth:firstUseMonthValue,rules:categoryRules,tombstones,configUpdatedAt,configStamps})); }
   catch(e){ console.warn('Não foi possível salvar os dados locais', e); }
 }
 function saveLocalState(){
@@ -173,7 +179,7 @@ function fillContaSelect(conta, cartao){
   const ents = entitiesOf(config), kind = kindOf({forma:forma.value}, ents);
   const peers = ents.filter(e=>e.tipo===kind);
   rowConta.hidden = peers.length<2;
-  lbConta.textContent = kind==='cartao' ? 'Cartão' : kind==='beneficio' ? 'Saldo do benefício' : 'Conta';
+  lbConta.textContent = kind==='cartao' ? 'Cartão' : kind==='beneficio' ? 'Saldo do benefício' : kind==='dinheiro' ? 'Carteira' : 'Conta';
   contaSel.innerHTML = peers.map(e=>`<option value="${escapeHtml(e.id)}">${escapeHtml(entityLabel(e))}</option>`).join('');
   contaSel.value = peers.some(p=>p.id===conta) ? conta : peers[0].id;
   const cards = ents.filter(e=>e.tipo==='cartao');
@@ -195,11 +201,16 @@ forma.addEventListener('change', updateParcelas);
 parcelasSel.addEventListener('change', updateParcelas);
 valor.addEventListener('input', updateParcelas);
 const CAT_COFRE = ['Reserva','Investimentos','Resgate'];
+// Lançamento novo começa no último cofre que você escolheu para aquela categoria (guardado só neste aparelho)
+const ULTIMO_COFRE_KEY = 'meu-financeiro-ultimo-cofre';
+function ultimoCofre(){ try{ return JSON.parse(localStorage.getItem(ULTIMO_COFRE_KEY)||'{}') || {}; }catch(e){ return {}; } }
+function lembraCofre(cat, id){ try{ localStorage.setItem(ULTIMO_COFRE_KEY, JSON.stringify({...ultimoCofre(), [cat]: id})); }catch(e){ /* sem espaço: tudo bem */ } }
 function fillCofreSelect(cofreId){
   const cofres = cofresOf(config);
   rowCofre.hidden = !(CAT_COFRE.includes(categoria.value) && cofres.length>1);
   cofreSel.innerHTML = cofres.map(c=>`<option value="${escapeHtml(c.id)}">${escapeHtml(c.nome)}</option>`).join('');
-  cofreSel.value = cofreOf({cofre:cofreId, categoria:categoria.value}, cofres).id;
+  const ultimo = !cofreId && !editingId ? ultimoCofre()[categoria.value] : '';
+  cofreSel.value = cofreOf({cofre: cofreId || ultimo, categoria:categoria.value}, cofres).id;
 }
 categoria.addEventListener('change', ()=>fillCofreSelect(rowCofre.hidden ? '' : cofreSel.value));
 categoria.addEventListener('change', ()=>fillContaSelect(contaSel.value, cartaoSel.value));
@@ -281,7 +292,7 @@ form.addEventListener('submit', e=>{
   const payload = { ...(prev||{}), descricao:d, valor:v, tipo:tipo.value, categoria:categoria.value, forma:forma.value,
     pago:pago.value, data: data.value || todayISO() };
   if(!rowConta.hidden) payload.conta = contaSel.value;
-  if(!rowCofre.hidden) payload.cofre = cofreSel.value; else if(!CAT_COFRE.includes(payload.categoria)) delete payload.cofre;
+  if(!rowCofre.hidden){ payload.cofre = cofreSel.value; lembraCofre(payload.categoria, cofreSel.value); } else if(!CAT_COFRE.includes(payload.categoria)) delete payload.cofre;
   if(!rowCartaoFatura.hidden) payload.cartao = cartaoSel.value; else if(payload.categoria!=='Fatura paga') delete payload.cartao;
   if((prev && (prev.manual || prev.categoria!==payload.categoria)) || (!prev && categoriaTouched)) payload.manual = true; // categoria escolhida por você: o Reanalisar não mexe
   if(editingId){
@@ -398,9 +409,20 @@ function somandoDesde(data, em){
   if(!data) return 'Digite o valor de agora';
   return `Somando desde ${dd2(data)}${em ? ' às '+new Date(em).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}) : ''}`;
 }
+// Na lista de lançamentos, guardar e resgatar mostram em qual cofre (quando há mais de um)
+function cofreDoTx(t){
+  if(!CAT_COFRE.includes(t.categoria)) return '';
+  const cofres = cofresOf(config);
+  return cofres.length>1 ? ' → '+escapeHtml(cofreOf(t, cofres).nome) : '';
+}
 function renderCofresSettings(){
   const cofres = cofresOf(config);
-  cofresList.innerHTML = cofres.map(c=>{
+  // Sem papel marcado, o que você guardar sem escolher o cofre cai no primeiro da lista: avisa
+  const avisos = cofres.length<2 ? [] : [
+    !cofres.some(c=>c.emergencia) && 'Nenhum cofre está como <b>Emergência</b>: "Reserva" sem cofre escolhido vai para o primeiro da lista.',
+    !cofres.some(c=>c.patrimonio) && 'Nenhum cofre está como <b>Patrimônio</b>: "Investimentos" sem cofre escolhido vai para o primeiro que não é de emergência.',
+  ].filter(Boolean);
+  cofresList.innerHTML = avisos.map(a=>`<p class="note avisoCofre">${a}</p>`).join('') + cofres.map(c=>{
     const id = escapeHtml(c.id);
     const temMeta = c.emergencia || c.patrimonio;
     // 4 linhas por cofre: nome e papel · valor e % do CDI · meta e IR · desde quando soma
@@ -500,7 +522,10 @@ function renderContasSettings(){
       + saldos.map(e=>linhaSaldo(e, `<button type="button" class="xBtn" data-del="${escapeHtml(e.id)}" aria-label="Remover ${escapeHtml(entityLabel(e))}">✕</button>`)).join('')
       + `<div class="row cofreDesde"><span>${somandoDesde(ref.saldoData, ref.saldoEm)}</span><button type="button" class="linkBtn" data-agoragrupo="${escapeHtml(g)}">Valor de agora</button></div></div>`;
   }).join('');
-  contasList.innerHTML = `<h4 class="groupTitle">Conta${contas.length>1?'s':''}</h4>${htmlContas}<h4 class="groupTitle">Cartão de crédito</h4>${htmlCartoes}${htmlVr}`;
+  // Carteira: o dinheiro em espécie que você tem na mão (lançamentos com forma Dinheiro)
+  const htmlCarteira = ents.filter(e=>e.tipo==='dinheiro').map(e=>`<h4 class="groupTitle">Dinheiro em espécie</h4><div class="group">${linhaSaldo(e)}`
+    + `<div class="row cofreDesde"><span>${somandoDesde(e.saldoData, e.saldoEm)}</span><button type="button" class="linkBtn" data-agoraconta="${escapeHtml(e.id)}">Valor de agora</button></div></div>`).join('');
+  contasList.innerHTML = `<h4 class="groupTitle">Conta${contas.length>1?'s':''}</h4>${htmlContas}<h4 class="groupTitle">Cartão de crédito</h4>${htmlCartoes}${htmlVr}${htmlCarteira}`;
   btnAddBeneficio.textContent = ents.some(e=>e.tipo==='beneficio') ? '+ Saldo VR' : '+ VR';
 }
 contasList.addEventListener('change', e=>{
@@ -608,7 +633,11 @@ function renderGeral(){
   const movConta = monthList.filter(t=>t.pago!=='Não' && kindOf(t, entsAll)==='conta');
   cEntradas.textContent = fmt(sum(movConta, t=>t.tipo==='Entrada' ? (Number(t.valor)||0) : 0));
   cSaidas.textContent = fmt(sum(movConta, t=>t.tipo==='Saída' ? (Number(t.valor)||0) : 0));
-  cList.innerHTML = accs.slice(1).map(a=>`<div class="kRow"><span>${escapeHtml(a.entity.nome)}</span><b class="money">${a.configurado ? fmt(a.saldo) : '—'}</b></div>`).join('');
+  // Carteira (dinheiro em espécie): saldo à parte, só aparece se você usa dinheiro ou informou um valor
+  const usaDinheiro = transactions.some(t=>t.forma==='Dinheiro');
+  const carteiras = accountsOverview(transactions, config, hoje, 'dinheiro').filter(c=>usaDinheiro || Number(c.entity.saldoInicial));
+  cList.innerHTML = accs.slice(1).map(a=>`<div class="kRow"><span>${escapeHtml(a.entity.nome)}</span><b class="money">${a.configurado ? fmt(a.saldo) : '—'}</b></div>`).join('')
+    + carteiras.map(c=>`<div class="kRow"><span>${escapeHtml(c.entity.nome)} · dinheiro</span><b class="money">${fmt(c.saldo)}</b></div>`).join('');
   cNote.textContent = '';
 
   // 2) Cartões: fatura aberta, faturas fechadas a pagar e limite
@@ -713,7 +742,7 @@ function txItem(t){
   return `<button type="button" class="tx${neutro?' neutral':''}" data-id="${escapeHtml(t.id)}" style="--c:${m.color}">`
     + `<span class="txIcon" aria-hidden="true">${m.emoji}</span>`
     + `<span class="txBody"><span class="txDesc">${escapeHtml(t.descricao||'')}</span>`
-    + `<span class="txMeta">${escapeHtml(t.categoria||'—')}${t.forma ? ' · '+escapeHtml(t.forma) : ''}${t.pago==='Não' ? '<em class="badge">Não pago</em>' : ''}${inst ? `<em class="badge parc">${inst.n}/${inst.total}</em>` : ''}${neutro ? '<em class="badge neutro">não conta</em>' : ''}</span></span>`
+    + `<span class="txMeta">${escapeHtml(t.categoria||'—')}${cofreDoTx(t)}${t.forma ? ' · '+escapeHtml(t.forma) : ''}${t.pago==='Não' ? '<em class="badge">Não pago</em>' : ''}${inst ? `<em class="badge parc">${inst.n}/${inst.total}</em>` : ''}${neutro ? '<em class="badge neutro">não conta</em>' : ''}</span></span>`
     + `<span class="txVal money ${entrada&&!neutro?'pos':''}">${neutro?'↔':entrada?'+':'−'} ${fmt(Math.abs(Number(t.valor)||0))}</span></button>`;
 }
 function sortRecentFirst(list){
@@ -815,7 +844,7 @@ function renderLancamentos(){
   vEntradas.textContent = fmt(entradas); vSaidas.textContent = fmt(saidas);
   viewNote.hidden = !viewFilter;
   viewNote.textContent = viewFilter==='neutros' ? 'Pagamento de fatura, transferência entre contas suas, dinheiro guardado nos cofres e resgate: não entram em gastos nem ganhos. Se algum não deveria estar aqui, toque nele e troque a categoria.' : viewFilter==='cartao' ? 'Só compras no crédito. O pagamento da fatura aparece na visão Conta.'
-    : viewFilter==='conta' ? 'Só o que entrou e saiu da conta (débito, Pix, dinheiro…). Compras no crédito aparecem na visão Cartão.'
+    : viewFilter==='conta' ? 'Só o que entrou e saiu da conta (débito, Pix…). Dinheiro em espécie fica na carteira. Compras no crédito aparecem na visão Cartão.'
     : viewFilter==='beneficio' ? 'Só o que foi pago ou recebido no cartão benefício (forma "Benefício").' : '';
   pendMsg.hidden = naoPago===0;
   if(naoPago>0) pendMsg.innerHTML = `<b>${naoPago}</b> lançamento${naoPago===1?'':'s'} marcado${naoPago===1?'':'s'} como "Não pago"`;
@@ -1022,6 +1051,7 @@ function buildSampleTransactions(month){
     ['Mensalidade da faculdade',  650,    'Saída',   'Faculdade',     'Débito',    'Sim', 10],
     ['Parcela do celular',        180,    'Saída',   'Celular',       'Crédito',   'Sim', 12],
     ['Mercado do mês',            312.45, 'Saída',   'Alimentação',   'Débito',    'Sim', 14],
+    ['Feira (dinheiro)',          35,     'Saída',   'Alimentação',   'Dinheiro',  'Sim', 15],
     ['Almoço no trabalho',         34.5,  'Saída',   'Alimentação',   'Benefício', 'Sim', 15, 'demo_vr1'],
     ['Recarga do transporte',      88,    'Saída',   'Transporte',    'Benefício', 'Sim', 15, 'demo_vr3'],
     ['Cinema e lanche',            86.9,  'Saída',   'Lazer',         'Crédito',   'Sim', 16],
@@ -1045,6 +1075,7 @@ function sampleConfig(month){
       {id:'conta1', nome:'Conta', tipo:'conta', saldoInicial:1200, saldoData:desde},
       {id:'cartao1', nome:'Cartão', tipo:'cartao', limite:2500, fecha:3, vence:10},
       vr('demo_vr1','Refeição'), vr('demo_vr2','Alimentação'), vr('demo_vr3','Mobilidade'),
+      {id:'demo_carteira', nome:'Carteira', tipo:'dinheiro', saldoInicial:80, saldoData:desde},
     ],
     cofres: [
       {id:'cofre1', nome:'Reserva de emergência', valor:1500, data:desde, em:0, cdi:100, emergencia:true},
@@ -1247,7 +1278,7 @@ function readXlsx(buf){
 function fillImportConta(){
   const ents = entitiesOf(config);
   importContaRow.hidden = ents.length<=2;
-  importConta.innerHTML = ents.map(e=>`<option value="${escapeHtml(e.id)}">${escapeHtml(entityLabel(e))} (${e.tipo==='cartao'?'cartão':e.tipo==='beneficio'?'benefício':'conta'})</option>`).join('');
+  importConta.innerHTML = ents.map(e=>`<option value="${escapeHtml(e.id)}">${escapeHtml(entityLabel(e))} (${e.tipo==='cartao'?'cartão':e.tipo==='beneficio'?'benefício':e.tipo==='dinheiro'?'dinheiro':'conta'})</option>`).join('');
   const first = ents.find(e=>e.tipo===(importCard.checked ? 'cartao' : 'conta'));
   importConta.value = first.id;
 }
@@ -1439,7 +1470,7 @@ btnIosHintClose.addEventListener('click', ()=>{
 // ---- Render geral ----
 
 // ---- Sincronização entre aparelhos (criptografada; veja docs/sincronizacao.md) ----
-const APP_VERSION = 'v33'; // igual ao cache do sw.js
+const APP_VERSION = 'v34'; // igual ao cache do sw.js
 const SYNC_KEY = 'meu-financeiro-sync';
 let syncCfg = null, syncTimer = null, syncBusy = false, syncMsg = {text:'', err:false};
 function loadSyncCfg(){ try{ syncCfg = JSON.parse(localStorage.getItem(SYNC_KEY)||'null'); }catch(e){ syncCfg = null; } }
@@ -1465,11 +1496,11 @@ function renderSync(){
   syncStatus.textContent = text; syncStatus.classList.toggle('err', Boolean(on ? syncCfg.error : syncMsg.err));
   if(on) syncCodeShow.value = FinSync.makePairCode({url:syncCfg.url, key:syncCfg.key, id:syncCfg.id});
 }
-function getSyncState(){ return {transactions, tombstones, config, configUpdatedAt, rules:categoryRules}; }
+function getSyncState(){ return {transactions, tombstones, config, configUpdatedAt, configStamps, rules:categoryRules}; }
 async function applyMerged(merged){
   const m = FinSync.mergeStates(getSyncState(), merged); // reaplica o que você mexeu durante o envio
   transactions = [...transactions.filter(t=>String(t.id).startsWith('demo_')), ...m.transactions];
-  tombstones = m.tombstones; config = {...DEFAULT_CONFIG, ...m.config}; ensureEntities(); ensureReserva(); configUpdatedAt = m.configUpdatedAt; categoryRules = m.rules;
+  tombstones = m.tombstones; config = {...DEFAULT_CONFIG, ...m.config}; ensureEntities(); ensureReserva(); configUpdatedAt = m.configUpdatedAt; configStamps = m.configStamps || {}; categoryRules = m.rules;
   resetSnapshots(); persistRaw(); fillCfgForm(); render();
 }
 async function runSync(){

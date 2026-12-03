@@ -536,3 +536,4 @@ html:has(#splash){overflow:hidden;}
 .xBtn{flex:none;width:28px;height:28px;margin-left:4px;border-radius:50%;color:var(--muted);font-size:.8rem;}
 .xBtn:hover{background:var(--track);color:var(--neg);}
 #contasList .group+.group{margin-top:8px;}
+.avisoCofre{color:var(--warn,#d9a400);margin:0 0 8px;}

@@ -64,7 +64,7 @@ def test_demo_mostra_conta_cartao_vr_e_cofres(app: Page):
     expect(app.locator("#bList")).to_contain_text("Refeição")
     expect(app.locator("#iList [data-cofre]")).to_have_count(2)
     contas = {c["tipo"] for c in estado(app)["config"]["contas"]}
-    assert contas == {"conta", "cartao", "beneficio"}
+    assert contas == {"conta", "cartao", "beneficio", "dinheiro"}
 
 
 def test_categoria_cartao_nao_aparece_no_formulario(app: Page):

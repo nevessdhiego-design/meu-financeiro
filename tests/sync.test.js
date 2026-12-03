@@ -46,6 +46,36 @@ test('mesclagem: a mesma importação nos dois aparelhos vira um lançamento só
   assert.deepEqual(sync.mergeStates(b, a, NOW).transactions.map((t) => t.id).sort(), ['x1', 'z']); // mesmo resultado nos dois sentidos
 });
 
+test('configuração campo a campo: salário num aparelho e cofre no outro não se apagam', () => {
+  const base = { salario: 3000, metaReserva: 5000, cofres: [{ id: 'c1', nome: 'Reserva', valor: 100 }], contas: [{ id: 'k1', nome: 'Conta', tipo: 'conta' }] };
+  const stamps = sync.stampsOf({ config: base, configUpdatedAt: 10 }); // versão antiga: tudo com a mesma data
+  assert.equal(stamps['cofres#c1'], 10);
+  const celCfg = { ...base, salario: 3200 };
+  const cel = state([], { config: celCfg, configUpdatedAt: 20, configStamps: sync.stampConfig(base, celCfg, stamps, 20) });
+  const noteCfg = { ...base, cofres: [{ id: 'c1', nome: 'Reserva', valor: 900 }, { id: 'c2', nome: 'Ações', valor: 50 }] };
+  const note = state([], { config: noteCfg, configUpdatedAt: 30, configStamps: sync.stampConfig(base, noteCfg, stamps, 30) });
+  for (const m of [sync.mergeStates(cel, note, NOW), sync.mergeStates(note, cel, NOW)]) {
+    assert.equal(m.config.salario, 3200);
+    assert.deepEqual(m.config.cofres.map((c) => [c.id, c.valor]).sort(), [['c1', 900], ['c2', 50]]);
+    assert.equal(m.config.metaReserva, 5000);
+    assert.equal(m.configStamps.salario, 20);
+    assert.equal(m.configStamps['cofres#c2'], 30);
+  }
+});
+
+test('configuração: remover um cofre num aparelho vale contra o outro que não mexeu nele', () => {
+  const base = { cofres: [{ id: 'c1', valor: 1 }, { id: 'c2', valor: 2 }] };
+  const stamps = { 'cofres#c1': 5, 'cofres#c2': 5 };
+  const semC2 = { cofres: [{ id: 'c1', valor: 1 }] };
+  const a = state([], { config: semC2, configUpdatedAt: 40, configStamps: sync.stampConfig(base, semC2, stamps, 40) });
+  const b = state([], { config: base, configUpdatedAt: 5, configStamps: stamps });
+  assert.deepEqual(sync.mergeStates(b, a, NOW).config.cofres.map((c) => c.id), ['c1']);
+  // mas se o outro editou o cofre depois de removido, ele volta
+  const editado = { cofres: [{ id: 'c1', valor: 1 }, { id: 'c2', valor: 7 }] };
+  const c = state([], { config: editado, configUpdatedAt: 50, configStamps: sync.stampConfig(base, editado, stamps, 50) });
+  assert.deepEqual(sync.mergeStates(a, c, NOW).config.cofres.map((x) => [x.id, x.valor]), [['c1', 1], ['c2', 7]]);
+});
+
 // Servidor falso em memória, com o mesmo contrato das funções mf_get e mf_put.
 function fakeServer() {
   const rows = new Map();
