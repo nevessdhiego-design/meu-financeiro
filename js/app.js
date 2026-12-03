@@ -43,6 +43,7 @@ function ensureEntities(){
 
 // Cofres: na primeira vez, a reserva antiga vira o cofre "Reserva de emergência". Cofre sem data começa hoje.
 function ensureReserva(){
+  if(!config.parcelasDesde) config = {...config, parcelasDesde: curMonth()};
   if(!config.reservaData) config = {...config, reservaData: todayISO()};
   if(!(Number(config.reservaCdi)>0)) config = {...config, reservaCdi: 130};
   const cofres = cofresOf(config);
@@ -464,8 +465,8 @@ btnAddBeneficio.addEventListener('click', ()=>{
 
 function fillCfgForm(){
   cfgSalario.value=config.salario; cfgDias.value=config.dias; cfgVr.value=config.vr; cfgVt.value=config.vt;
-  cfgFaculdade.value=config.faculdade; cfgCelular.value=config.celular; cfgParcelasRestantes.value=config.parcelasRestantes;
-  cfgCartao.value=config.cartao; cfgLazer.value=config.lazer; cfgInvestAlvo.value=config.investAlvo;
+  cfgFaculdade.value=config.faculdade; cfgCelular.value=config.celular; cfgParcelasRestantes.value=celularRestantes();
+  cfgCartao.value=config.cartao; cfgInvestAlvo.value=config.investAlvo;
   cfgMetaReserva.value=config.metaReserva; cfgMetaPatrim.value=config.metaPatrim;
   cfgCdiAnual.value=config.cdiAnual||'';
   renderContasSettings(); renderCofresSettings();
@@ -475,7 +476,9 @@ btnSaveCfg.addEventListener('click', ()=>{
   // trocou o valor da reserva sem mexer na data: o novo valor vale a partir de hoje
   config = {
     ...config, salario:n(cfgSalario), dias:n(cfgDias), vr:n(cfgVr), vt:n(cfgVt), faculdade:n(cfgFaculdade), celular:n(cfgCelular),
-    parcelasRestantes:n(cfgParcelasRestantes), cartao:n(cfgCartao), lazer:n(cfgLazer), investAlvo:n(cfgInvestAlvo),
+    // mudou as parcelas restantes: passa a contar deste mês
+    ...(n(cfgParcelasRestantes)!==celularRestantes() ? {parcelasRestantes:n(cfgParcelasRestantes), parcelasDesde:curMonth()} : {}),
+    cartao:n(cfgCartao), investAlvo:n(cfgInvestAlvo),
     metaReserva:n(cfgMetaReserva), metaPatrim:n(cfgMetaPatrim), cdiAnual:n(cfgCdiAnual)||13.65
   };
   saveLocalState(); render();
@@ -553,9 +556,6 @@ function renderGeral(){
   heroMonth.textContent = monthLabel(selectedMonth);
   hSaldo.textContent = fmt(S.resultado);
   hEntradas.textContent = fmt(S.entradas); hSaidas.textContent = fmt(S.saidas);
-  hSaidasConta.textContent = fmt(S.saidas - S.noCartao - (temVr ? S.noBeneficio : 0)); hSaidasCartao.textContent = fmt(S.noCartao);
-  hVrRow.hidden = !temVr; hSaidasVr.textContent = fmt(S.noBeneficio);
-  hSaidasLabel.textContent = temVr ? 'Saídas (conta + cartão + VR)' : 'Saídas (conta + cartão)';
   const neutros = neutralSummary(transactions, selectedMonth);
   neutrosNote.hidden = !neutros.length;
   neutrosNote.innerHTML = neutros.length ? `Não contam como gasto nem ganho: ${neutros.map(n=>`${escapeHtml(n.categoria)} <span class="money">${fmt(n.total)}</span> (${n.n})`).join(' · ')}. <button type="button" id="btnVerNeutros">Ver</button>` : '';
@@ -564,14 +564,11 @@ function renderGeral(){
     : (S.saidas>0 ? 'Sem entradas neste mês' : '');
 
   const recursos = config.salario + config.vr*config.dias + config.vt*config.dias;
-  const despesas = config.faculdade + config.celular + config.cartao + config.lazer + config.investAlvo;
+  const despesas = config.faculdade + config.celular + config.cartao + config.investAlvo;
   vRecursos.textContent = fmt(recursos);
   vDespesas.textContent = fmt(despesas);
   vSaldoPlan.textContent = fmt(recursos-despesas);
 
-  gParcelas.textContent = config.parcelasRestantes>0 ? `${config.parcelasRestantes} restante${config.parcelasRestantes===1?'':'s'}` : 'Quitado';
-  gParcelasInfo.textContent = config.parcelasRestantes>0
-    ? `Cerca de ${fmt(config.celular*config.parcelasRestantes)} a pagar (${fmt(config.celular)} por mês)` : 'Celular quitado';
 
   renderCategories();
   renderInsights();
@@ -589,7 +586,7 @@ function renderCategories(){
   }
   const total = sum(rows, r=>r.total);
   catStack.innerHTML = rows.map(r=>`<i style="flex:${r.total};--c:${catMeta(r.categoria).color}"></i>`).join('');
-  catList.innerHTML = rows.slice(0,8).map(r=>{
+  catList.innerHTML = rows.slice(0,5).map(r=>{
     const m = catMeta(r.categoria);
     return `<button type="button" class="catRow" data-category="${escapeHtml(r.categoria)}" style="--c:${m.color}">`
       + `<span class="catIcon" aria-hidden="true">${m.emoji}</span>`
@@ -728,10 +725,10 @@ function renderLancamentos(){
 }
 
 // ---- Planejar: orçamento restante ----
-const FIXED_TARGETS = ['Faculdade','Celular','Cartão','Lazer','Investimentos'];
+const FIXED_TARGETS = ['Faculdade','Celular','Cartão','Investimentos'];
 const META_CATS = ['Moradia','Alimentação','Transporte','Saúde','Compras','Taxas e impostos','Transferências','Reserva','Outros'];
 function renderBudgetChart(){
-  const targets = {Faculdade:config.faculdade, Celular:config.celular, Cartão:config.cartao, Lazer:config.lazer, Investimentos:config.investAlvo, ...(config.metas||{})};
+  const targets = {Faculdade:config.faculdade, Celular:config.celular, Cartão:config.cartao, Investimentos:config.investAlvo, ...(config.metas||{})};
   const spent = {};
   const monthOut = transactions.filter(t=>t.tipo==='Saída'&&!isNeutral(t)&&(t.data||'').startsWith(selectedMonth));
   monthOut.forEach(t=>{ const c = t.categoria||'Outros'; spent[c] = (spent[c]||0) + (Number(t.valor)||0); });
@@ -864,13 +861,23 @@ btnOutros.addEventListener('click', openOutros);
 btnCloseOutros.addEventListener('click', ()=>outrosSheet.close());
 
 // ---- Parcelas já lançadas que ainda vão vencer ----
+// Parcelas do celular: o número informado cai 1 a cada virada de mês (parcelasDesde = mês em que foi informado).
+function celularRestantes(){
+  const desde = config.parcelasDesde || curMonth();
+  const [y1,m1] = desde.split('-').map(Number), [y2,m2] = curMonth().split('-').map(Number);
+  const passados = Math.max((y2-y1)*12 + (m2-m1), 0);
+  return Math.max((Number(config.parcelasRestantes)||0) - passados, 0);
+}
+// Parcelas: uma linha por item. As do cartão saem das faturas importadas e somem sozinhas quando o mês passa.
 function renderParcelas(){
-  const sch = installmentSchedule(transactions, selectedMonth);
-  parcelasFuturas.hidden = !sch.total;
-  if(!sch.total) return;
-  pfTotal.textContent = fmt(sch.total);
-  pfList.innerHTML = sch.meses.slice(0,4).map(m=>`<div><span>${escapeHtml(cap(monthShort(m.month))+' '+m.month.slice(0,4))}</span><b class="money">${fmt(m.total)}</b></div>`).join('')
-    + sch.itens.slice(0,3).map(i=>`<div><span>${escapeHtml(i.descricao)}</span><span>${i.restantes} restante${i.restantes===1?'':'s'}</span></div>`).join('');
+  const sch = installmentSchedule(transactions, curMonth());
+  const cel = celularRestantes();
+  const linhas = [];
+  if(config.celular>0) linhas.push(`<div><span>Celular · ${cel ? `${cel} restante${cel===1?'':'s'}` : 'quitado'}</span><b class="money">${cel ? fmt(config.celular)+'/mês' : '—'}</b></div>`);
+  sch.itens.slice(0,3).forEach(i=>linhas.push(`<div><span>${escapeHtml(i.descricao.replace(/\s*\d{1,2}\s*\/\s*\d{1,2}\s*$/,''))} · ${i.restantes} restante${i.restantes===1?'':'s'}</span><b class="money">${fmt(i.valor)}/mês</b></div>`));
+  if(sch.itens.length>3) linhas.push(`<div><span>e mais ${sch.itens.length-3} compra(s) parcelada(s)</span><b class="money">${fmt(sch.total)} no total</b></div>`);
+  parcelasPanel.hidden = !linhas.length;
+  pfList.innerHTML = linhas.join('');
 }
 
 // ---- Dados de exemplo (100% fictícios) ----
@@ -1269,7 +1276,7 @@ btnIosHintClose.addEventListener('click', ()=>{
 // ---- Render geral ----
 
 // ---- Sincronização entre aparelhos (criptografada; veja docs/sincronizacao.md) ----
-const APP_VERSION = 'v27'; // igual ao cache do sw.js
+const APP_VERSION = 'v28'; // igual ao cache do sw.js
 const SYNC_KEY = 'meu-financeiro-sync';
 let syncCfg = null, syncTimer = null, syncBusy = false, syncMsg = {text:'', err:false};
 function loadSyncCfg(){ try{ syncCfg = JSON.parse(localStorage.getItem(SYNC_KEY)||'null'); }catch(e){ syncCfg = null; } }

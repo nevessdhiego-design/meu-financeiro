@@ -142,24 +142,14 @@ if(document.readyState==='complete')ready();else window.addEventListener('load',
           <div class="monthPill" id="heroPill"></div>
           <dl class="kv">
             <div><dt>Entradas</dt><dd class="money pos" id="hEntradas">—</dd></div>
-            <div><dt id="hSaidasLabel">Saídas (conta + cartão)</dt><dd class="money neg" id="hSaidas">—</dd></div>
-            <div><dt>&nbsp;&nbsp;na conta</dt><dd class="money" id="hSaidasConta">—</dd></div>
-            <div><dt>&nbsp;&nbsp;no cartão</dt><dd class="money" id="hSaidasCartao">—</dd></div>
-            <div id="hVrRow" hidden><dt>&nbsp;&nbsp;no VR</dt><dd class="money" id="hSaidasVr">—</dd></div>
+            <div><dt>Saídas</dt><dd class="money neg" id="hSaidas">—</dd></div>
           </dl>
           <p class="hint" id="neutrosNote" hidden></p>
         </article>
 
-        <article class="panel followup">
+        <article class="panel followup" id="parcelasPanel">
           <h3>Parcelas</h3>
-          <div class="meter">
-            <div class="meterHead"><span>Parcelas do celular</span><b id="gParcelas">—</b></div>
-            <div class="meterInfo money" id="gParcelasInfo"></div>
-          </div>
-          <div class="meter" id="parcelasFuturas" hidden>
-            <div class="meterHead"><span>Parcelas já lançadas a vencer</span><b class="money" id="pfTotal">—</b></div>
-            <div id="pfList" class="pfList"></div>
-          </div>
+          <div class="pfList" id="pfList"></div>
         </article>
 
         <article class="panel cats">
@@ -268,9 +258,8 @@ if(document.readyState==='complete')ready();else window.addEventListener('load',
       <div class="group">
         <label class="row"><span>Faculdade</span><i class="unit">R$</i><input type="number" id="cfgFaculdade" inputmode="decimal" step="any"></label>
         <label class="row"><span>Parcela do celular</span><i class="unit">R$</i><input type="number" id="cfgCelular" inputmode="decimal" step="any"></label>
-        <label class="row"><span>Parcelas restantes</span><input type="number" id="cfgParcelasRestantes" inputmode="numeric"></label>
+        <label class="row"><span>Parcelas restantes hoje</span><input type="number" id="cfgParcelasRestantes" inputmode="numeric"></label>
         <label class="row"><span>Cartão (teto)</span><i class="unit">R$</i><input type="number" id="cfgCartao" inputmode="decimal" step="any"></label>
-        <label class="row"><span>Lazer (alvo)</span><i class="unit">R$</i><input type="number" id="cfgLazer" inputmode="decimal" step="any"></label>
         <label class="row"><span>Investimento (alvo)</span><i class="unit">R$</i><input type="number" id="cfgInvestAlvo" inputmode="decimal" step="any"></label>
       </div>
 
