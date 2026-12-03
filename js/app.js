@@ -397,8 +397,11 @@ function renderContasSettings(){
   contasList.innerHTML = ents.map(e=>{
     const same = ents.filter(x=>x.tipo===e.tipo).length;
     const id = escapeHtml(e.id);
-    const saldo = `<label class="row"><span>Saldo</span><i class="unit">R$</i><input type="number" step="any" inputmode="decimal" data-id="${id}" data-f="saldoInicial" value="${e.saldoInicial||''}"></label>`
-        + `<label class="row"><span>Data deste saldo</span><input type="date" data-id="${id}" data-f="saldoData" value="${escapeHtml(e.saldoData||'')}"></label>`;
+    const desde = e.saldoData
+      ? `Soma o que você lançar depois de ${dd2(e.saldoData)}${e.saldoEm ? ' às '+new Date(e.saldoEm).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}) : ''}`
+      : 'Digite o saldo de agora';
+    const saldo = `<label class="row"><span>Saldo de agora</span><i class="unit">R$</i><input type="number" step="any" inputmode="decimal" data-id="${id}" data-f="saldoInicial" value="${e.saldoInicial||''}"></label>`
+        + `<div class="row cofreDesde"><span>${desde}</span><button type="button" class="linkBtn" data-agoraconta="${id}">Valor de agora</button></div>`;
     const campos = e.tipo==='cartao'
       ? `<label class="row"><span>Limite</span><i class="unit">R$</i><input type="number" step="any" inputmode="decimal" data-id="${id}" data-f="limite" value="${e.limite||''}"></label>`
         + `<label class="row"><span>Fatura fecha no dia</span><input type="number" min="1" max="31" inputmode="numeric" data-id="${id}" data-f="fecha" value="${e.fecha||''}"></label>`
@@ -416,16 +419,22 @@ contasList.addEventListener('change', e=>{
   const inp = e.target.closest('input[data-f]'); if(!inp) return;
   const f = inp.dataset.f; let v = inp.value;
   if(f==='nome' || f==='grupo'){ v = v.trim(); if(!v){ renderContasSettings(); return; } }
-  else if(f==='saldoData'){ v = v||''; }
   else if(f==='fecha' || f==='vence'){ v = Math.min(Math.max(Math.round(parseFloat(v)||0),0),31); }
   else v = parseFloat(v)||0;
-  // Saldo ou data mudou: guarda o momento, para o que for lançado depois, no mesmo dia, também contar.
-  const extra = (f==='saldoInicial' || f==='saldoData') ? {saldoEm: Date.now()} : {};
+  // O saldo digitado é o de AGORA: daqui pra frente soma só o que for lançado depois (como nos cofres).
+  const extra = f==='saldoInicial' ? {saldoData: todayISO(), saldoEm: Date.now()} : {};
   config = {...config, contas: entitiesOf(config).map(x=>x.id===inp.dataset.id ? {...x, [f]:v, ...extra} : x)};
   saveLocalState(); render();
-  if(f==='grupo') renderContasSettings();
+  if(f==='grupo' || f==='saldoInicial') renderContasSettings();
+  if(f==='saldoInicial') showToast('Saldo guardado ✓ · daqui pra frente soma o que você lançar');
 });
 contasList.addEventListener('click', e=>{
+  const ag = e.target.closest('button[data-agoraconta]');
+  if(ag){
+    config = {...config, contas: entitiesOf(config).map(x=>x.id===ag.dataset.agoraconta ? {...x, saldoData: todayISO(), saldoEm: Date.now()} : x)};
+    saveLocalState(); renderContasSettings(); render();
+    showToast('Pronto ✓ · o saldo informado é o de agora; só o que você lançar depois conta'); return;
+  }
   const b = e.target.closest('button[data-del]'); if(!b) return;
   const ent = entitiesOf(config).find(x=>x.id===b.dataset.del); if(!ent) return;
   const destino = ent.tipo==='cartao' ? 'o primeiro cartão da lista' : ent.tipo==='conta' ? 'a primeira conta da lista' : 'o primeiro saldo do benefício (ou a conta, se não sobrar nenhum)';
@@ -1260,7 +1269,7 @@ btnIosHintClose.addEventListener('click', ()=>{
 // ---- Render geral ----
 
 // ---- Sincronização entre aparelhos (criptografada; veja docs/sincronizacao.md) ----
-const APP_VERSION = 'v26'; // igual ao cache do sw.js
+const APP_VERSION = 'v27'; // igual ao cache do sw.js
 const SYNC_KEY = 'meu-financeiro-sync';
 let syncCfg = null, syncTimer = null, syncBusy = false, syncMsg = {text:'', err:false};
 function loadSyncCfg(){ try{ syncCfg = JSON.parse(localStorage.getItem(SYNC_KEY)||'null'); }catch(e){ syncCfg = null; } }
