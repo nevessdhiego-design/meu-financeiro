@@ -456,3 +456,56 @@ html:has(#splash){overflow:hidden;}
 .pfList span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .monthRes .kv{margin-top:4px;}
 @media (min-width:1100px){ .monthRes{grid-column:span 6;} .followup{grid-column:span 6;} }
+
+/* ---- Início compacto (v32): menos altura, duas colunas a partir de 960px ---- */
+.homeGrid{gap:10px;}
+.hero{padding:14px 16px 12px;border-radius:20px;}
+.heroValue{font-size:clamp(1.55rem,7vw,2rem);margin:0 0 2px;}
+.heroSplit{margin-top:6px;padding-top:8px;gap:8px;}
+.heroSplit strong{font-size:.95rem;}
+.kBar{height:5px;margin:6px 0 0;}
+.hero.mini{padding:12px 14px 10px;}
+.vrGrid{margin:8px 0 0;}
+.vrGrid>div,.vrGrid>button{padding:7px 10px;border-radius:12px;}
+.vrGrid b{font-size:.95rem;}
+.panel{padding:14px;}
+.panel h3{margin-bottom:8px;}
+.panelHead{gap:8px;margin-bottom:8px;}
+.panelHead .monthPill{margin:0;white-space:nowrap;}
+.resStrip{display:grid;grid-template-columns:1.3fr 1fr 1fr;gap:8px;}
+.resStrip>div{min-width:0;}
+.resStrip small{display:block;font-size:.72rem;color:var(--muted);}
+.resStrip strong{display:block;font-size:.98rem;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.resStrip .resMain strong{font-size:1.25rem;font-weight:750;}
+.monthRes .hint{margin-top:8px;}
+.monthRes .followup{margin-top:10px;padding-top:8px;border-top:1px solid var(--line);}
+.monthRes .followup .groupTitle{margin:0;}
+.monthRes .followup[hidden]{display:none;}
+.pfList{margin-top:4px;gap:4px;}
+.stack{height:8px;margin-bottom:6px;}
+.catRow{gap:10px;padding:6px 0;}
+.catIcon,.txIcon{width:32px;height:32px;border-radius:10px;font-size:.95rem;}
+.catName small{display:inline;margin-left:6px;}
+.recent .tx{padding-top:7px;padding-bottom:7px;}
+.evoLegend{margin-top:6px;}
+.evoSvg{max-height:170px;}
+@media (min-width:960px){
+  .homeGrid>.hero,.homeGrid>.monthRes,.homeGrid>.cats,.homeGrid>.evo,.homeGrid>.recent{grid-column:span 6;}
+  .evoSvg{max-height:230px;}
+}
+@media (min-width:1100px){
+  .hero{padding:16px 20px 14px;} .hero.mini{padding:14px 18px 12px;}
+  .homeGrid>.monthRes{grid-column:span 6;}
+}
+.row.duo select{flex:0 1 auto;}
+.row.duo select+select{margin-left:10px;padding-left:10px;border-left:1px solid var(--line);}
+.cofreDesde{gap:8px;min-height:42px;}
+.cofreDesde span{flex:1;min-width:0;}
+.linkBtn.danger{color:var(--neg);}
+.group.colado{margin-top:8px;}
+.row input[type="text"]{flex:1 1 90px;}
+.row .nomeSaldo{flex:1 1 auto;text-align:left;text-align-last:left;}
+.row.cofreDesde>span:first-child{flex:1 1 auto;min-width:0;}
+.row>span:has(+input[type="text"]){flex:0 0 auto;}
+.addRow .btn{padding:10px 8px;font-size:.88rem;}
+#cofresList .group+.group{margin-top:10px;}

@@ -350,12 +350,11 @@ function showReservaModal(id){
     + `<div><span>Rendeu (${pct(R.fator)} do CDI)</span><b class="money pos">+ ${fmt(R.rendimento)}</b></div>`
     + (imposto>0.004 ? `<div><span>IR estimado (${pct(L.aliquota)}${L.iof ? ' + IOF' : ''})</span><b class="money neg">− ${fmt(imposto)}</b></div>`
       + `<div class="liquido"><span>Se resgatar hoje (líquido)</span><b class="money">${fmt(R.valor-imposto)}</b></div>` : '')
-    + (R.itens.length ? R.itens.slice(0,6).map(x=>
+    + (R.itens.length ? R.itens.slice(0,3).map(x=>
         `<div><span>${dd2(x.data)} · ${escapeHtml(x.descricao||'')}</span><b class="money ${x.delta>0?'pos':'neg'}">${x.delta>0?'+':'−'} ${fmt(Math.abs(x.delta))}</b></div>`).join('') : '')
-    + `<p class="hint">~${R.taxaAnual.toLocaleString('pt-BR',{maximumFractionDigits:1})}% a.a. (CDI ${R.cdiAnual.toLocaleString('pt-BR',{maximumFractionDigits:2})}%) bruto.`
-    + (R.cofre.isento ? ' Isento de IR (LCI, LCA ou poupança).'
-      : ` IR pela tabela regressiva (22,5% até 180 dias, 15% depois de 2 anos), contado desde ${d}; o rendimento de antes dessa data já está no valor e não entra na estimativa.${L.iof ? ' Com menos de 30 dias ainda há IOF.' : ''}`)
-    + (R.antes ? ` ${R.antes} lançamento(s) de antes de ${d} já estão no valor.` : '') + '</p>';
+    + `<p class="hint">~${R.taxaAnual.toLocaleString('pt-BR',{maximumFractionDigits:1})}% a.a. bruto (CDI ${R.cdiAnual.toLocaleString('pt-BR',{maximumFractionDigits:2})}%).`
+    + (R.cofre.isento ? ' Isento de IR.' : ` Líquido estimado: IR${L.iof ? ' e IOF' : ''} sobre o que rendeu desde ${dd2(R.from)}.`)
+    + (R.antes ? ` ${R.antes} lançamento(s) anteriores já estão no valor.` : '') + '</p>';
   reservaModal.showModal();
 }
 iList.addEventListener('click', e=>{ const b = e.target.closest('[data-cofre]'); if(b) showReservaModal(b.dataset.cofre); });
@@ -371,6 +370,11 @@ btnUpdateReserva.addEventListener('click', ()=>{
 const papelOf = c => c.emergencia ? 'emergencia' : c.patrimonio ? 'patrimonio' : '';
 // O valor do cofre é o de AGORA: mudar o valor (ou tocar em "Valor de agora") faz o app somar só o que for lançado depois.
 const agoraCofre = () => ({data: todayISO(), em: Date.now()});
+// "Somando desde 01/11 às 10:30": a partir de quando o app soma o que for lançado
+function somandoDesde(data, em){
+  if(!data) return 'Digite o valor de agora';
+  return `Somando desde ${dd2(data)}${em ? ' às '+new Date(em).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}) : ''}`;
+}
 function renderCofresSettings(){
   const cofres = cofresOf(config);
   cofresList.innerHTML = cofres.map(c=>{
@@ -379,14 +383,13 @@ function renderCofresSettings(){
       + `<label class="row"><span>Nome</span><input type="text" data-cofre="${id}" data-f="nome" value="${escapeHtml(c.nome)}" autocomplete="off"></label>`
       + `<label class="row"><span>Valor</span><i class="unit">R$</i><input type="number" step="any" inputmode="decimal" data-cofre="${id}" data-f="valor" value="${c.valor||''}"></label>`
       + `<label class="row"><span>Rende (% do CDI)</span><i class="unit">%</i><input type="number" step="any" inputmode="decimal" data-cofre="${id}" data-f="cdi" value="${c.cdi||''}"></label>`
-      + `<label class="row"><span>Para que serve</span><select data-cofre="${id}" data-f="papel">`
-        + [['emergencia','Reserva de emergência'],['patrimonio','Patrimônio'],['','Outro']].map(([v,l])=>`<option value="${v}" ${papelOf(c)===v?'selected':''}>${l}</option>`).join('')
-        + `</select></label>`
-      + `<label class="row"><span>Imposto de renda</span><select data-cofre="${id}" data-f="isento">`
-        + `<option value="" ${c.isento?'':'selected'}>Com IR</option><option value="1" ${c.isento?'selected':''}>Isento (LCI/LCA)</option></select></label>`
-      + `<div class="row cofreDesde"><span>Soma o que você lançar depois de ${c.data ? dd2(c.data) : 'hoje'}${c.em ? ' às '+new Date(c.em).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}) : ''}</span><button type="button" class="linkBtn" data-agora="${id}">Valor de agora</button></div>`
-      + (cofres.length>1 ? `<button type="button" class="row action danger" data-delcofre="${id}"><span>Remover ${escapeHtml(c.nome)}</span></button>` : '')
-      + '</div>';
+      + `<div class="row duo"><span>Tipo</span><select data-cofre="${id}" data-f="papel" aria-label="Para que serve">`
+        + [['emergencia','Emergência'],['patrimonio','Patrimônio'],['','Outro']].map(([v,l])=>`<option value="${v}" ${papelOf(c)===v?'selected':''}>${l}</option>`).join('')
+        + `</select><select data-cofre="${id}" data-f="isento" aria-label="Imposto de renda">`
+        + `<option value="" ${c.isento?'':'selected'}>Com IR</option><option value="1" ${c.isento?'selected':''}>Isento (LCI/LCA)</option></select></div>`
+      + `<div class="row cofreDesde"><span>${somandoDesde(c.data, c.em)}</span><button type="button" class="linkBtn" data-agora="${id}">Valor de agora</button>`
+      + (cofres.length>1 ? `<button type="button" class="linkBtn danger" data-delcofre="${id}" aria-label="Remover ${escapeHtml(c.nome)}">Remover</button>` : '')
+      + '</div></div>';
   }).join('');
 }
 cofresList.addEventListener('change', e=>{
@@ -441,23 +444,31 @@ function renderContasSettings(){
   contasList.innerHTML = ents.map(e=>{
     const same = ents.filter(x=>x.tipo===e.tipo).length;
     const id = escapeHtml(e.id);
-    const desde = e.saldoData
-      ? `Soma o que você lançar depois de ${dd2(e.saldoData)}${e.saldoEm ? ' às '+new Date(e.saldoEm).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}) : ''}`
-      : 'Digite o saldo de agora';
+    const remover = same>1 || e.tipo==='beneficio'
+      ? `<button type="button" class="linkBtn danger" data-del="${id}" aria-label="Remover ${escapeHtml(entityLabel(e))}">Remover</button>` : '';
     const saldo = `<label class="row"><span>Saldo de agora</span><i class="unit">R$</i><input type="number" step="any" inputmode="decimal" data-id="${id}" data-f="saldoInicial" value="${e.saldoInicial||''}"></label>`
-        + `<div class="row cofreDesde"><span>${desde}</span><button type="button" class="linkBtn" data-agoraconta="${id}">Valor de agora</button></div>`;
+        + `<div class="row cofreDesde"><span>${somandoDesde(e.saldoData, e.saldoEm)}</span><button type="button" class="linkBtn" data-agoraconta="${id}">Valor de agora</button>${remover}</div>`;
     const campos = e.tipo==='cartao'
       ? `<label class="row"><span>Limite</span><i class="unit">R$</i><input type="number" step="any" inputmode="decimal" data-id="${id}" data-f="limite" value="${e.limite||''}"></label>`
         + `<label class="row"><span>Fatura fecha no dia</span><input type="number" min="1" max="31" inputmode="numeric" data-id="${id}" data-f="fecha" value="${e.fecha||''}"></label>`
         + `<label class="row"><span>Fatura vence no dia</span><input type="number" min="1" max="31" inputmode="numeric" data-id="${id}" data-f="vence" value="${e.vence||''}"></label>`
       : saldo;
     const titulo = e.tipo==='conta' ? 'Conta' : e.tipo==='cartao' ? 'Cartão de crédito' : `Benefício · ${escapeHtml(e.grupo||'VR')}`;
-    const grupo = e.tipo==='beneficio' ? `<label class="row"><span>Cartão benefício</span><input type="text" data-id="${id}" data-f="grupo" value="${escapeHtml(e.grupo||'')}" autocomplete="off"></label>` : '';
-    return `<h4 class="groupTitle">${titulo}</h4><div class="group">${grupo}`
+    // o nome do cartão benefício aparece só no primeiro saldo dele (mudar ali renomeia todos)
+    const primeiroDoGrupo = e.tipo==='beneficio' && ents.find(x=>x.tipo==='beneficio' && (x.grupo||'VR')===(e.grupo||'VR'))===e;
+    const grupo = primeiroDoGrupo ? `<label class="row"><span>Cartão benefício</span><input type="text" data-id="${id}" data-f="grupo" value="${escapeHtml(e.grupo||'')}" autocomplete="off"></label>` : '';
+    const mostraTitulo = e.tipo!=='beneficio' || primeiroDoGrupo;
+    if(e.tipo==='beneficio'){ // uma linha por saldo: nome à esquerda, valor de agora à direita
+      return `${mostraTitulo ? `<h4 class="groupTitle">${titulo}</h4>` : ''}<div class="group${mostraTitulo?'':' colado'}">${grupo}`
+        + `<div class="row vrSaldo"><input type="text" class="nomeSaldo" data-id="${id}" data-f="nome" value="${escapeHtml(e.nome)}" autocomplete="off" aria-label="Nome do saldo">`
+        + `<i class="unit">R$</i><input type="number" step="any" inputmode="decimal" data-id="${id}" data-f="saldoInicial" value="${e.saldoInicial||''}" aria-label="Saldo de agora (${escapeHtml(e.nome)})"></div>`
+        + `<div class="row cofreDesde"><span>${somandoDesde(e.saldoData, e.saldoEm)}</span><button type="button" class="linkBtn" data-agoraconta="${id}">Valor de agora</button>${remover}</div></div>`;
+    }
+    return `${mostraTitulo ? `<h4 class="groupTitle">${titulo}</h4>` : ''}<div class="group${mostraTitulo?'':' colado'}">${grupo}`
       + `<label class="row"><span>${e.tipo==='beneficio'?'Nome do saldo':'Nome'}</span><input type="text" data-id="${id}" data-f="nome" value="${escapeHtml(e.nome)}" autocomplete="off"></label>${campos}`
-      + (same>1 || e.tipo==='beneficio' ? `<button type="button" class="row action danger" data-del="${id}"><span>Remover ${escapeHtml(entityLabel(e))}</span></button>` : '') + '</div>';
+      + (e.tipo==='cartao' && remover ? `<div class="row cofreDesde"><span></span>${remover}</div>` : '') + '</div>';
   }).join('');
-  btnAddBeneficio.textContent = ents.some(e=>e.tipo==='beneficio') ? '+ Saldo no benefício' : '+ VR (3 saldos)';
+  btnAddBeneficio.textContent = ents.some(e=>e.tipo==='beneficio') ? '+ Saldo VR' : '+ VR';
 }
 contasList.addEventListener('change', e=>{
   const inp = e.target.closest('input[data-f]'); if(!inp) return;
@@ -467,7 +478,9 @@ contasList.addEventListener('change', e=>{
   else v = parseFloat(v)||0;
   // O saldo digitado é o de AGORA: daqui pra frente soma só o que for lançado depois (como nos cofres).
   const extra = f==='saldoInicial' ? {saldoData: todayISO(), saldoEm: Date.now()} : {};
-  config = {...config, contas: entitiesOf(config).map(x=>x.id===inp.dataset.id ? {...x, [f]:v, ...extra} : x)};
+  const alvo = entitiesOf(config).find(x=>x.id===inp.dataset.id);
+  const mesmoGrupo = x => f==='grupo' && alvo && x.tipo==='beneficio' && (x.grupo||'VR')===(alvo.grupo||'VR');
+  config = {...config, contas: entitiesOf(config).map(x=>x.id===inp.dataset.id || mesmoGrupo(x) ? {...x, [f]:v, ...extra} : x)};
   saveLocalState(); render();
   if(f==='grupo' || f==='saldoInicial') renderContasSettings();
   if(f==='saldoInicial') showToast('Saldo guardado ✓ · daqui pra frente soma o que você lançar');
@@ -565,8 +578,9 @@ function renderGeral(){
   const varios = cards.length>1;
   kLabel.textContent = varios ? `Cartão · ${card.entity.nome}` : 'Cartão';
   kAberta.textContent = fmt(card.aberta.total);
-  kSub.textContent = card.configurado ? 'fatura aberta' : 'compras do mês';
-  kPill.textContent = card.configurado ? `Fecha ${dd(card.aberta.end)}${card.aberta.due ? ' · vence '+dd(card.aberta.due) : ''}` : 'Informe fechamento e vencimento em Planejar';
+  // fechamento e vencimento na linha do título: um bloco a menos dentro do cartão
+  kSub.textContent = card.configurado ? `fecha ${dd(card.aberta.end)}${card.aberta.due ? ' · vence '+dd(card.aberta.due) : ''}` : 'compras do mês';
+  kPill.textContent = card.configurado ? '' : 'Informe fechamento e vencimento em Planejar';
   kBarWrap.hidden = !(card.limite>0);
   if(card.limite>0){ const r = card.usado/card.limite; kBar.style.width = Math.min(Math.max(r,0),1)*100+'%'; kBar.className = r>=1 ? 'over' : r>=.8 ? 'warn' : ''; }
   const pend = cards.flatMap(c=>c.pendentes.map(i=>({c,i})));
@@ -604,9 +618,11 @@ function renderGeral(){
   hEntradas.textContent = fmt(S.entradas); hSaidas.textContent = fmt(S.saidas);
   const neutros = neutralSummary(transactions, selectedMonth);
   neutrosNote.hidden = !neutros.length;
-  neutrosNote.innerHTML = neutros.length ? `Não contam como gasto nem ganho: ${neutros.map(n=>`${escapeHtml(n.categoria)} <span class="money">${fmt(n.total)}</span> (${n.n})`).join(' · ')}. <button type="button" id="btnVerNeutros">Ver</button>` : '';
+  // uma linha só: o total do que não conta (fatura paga, cofres, transferências); o detalhe fica em "Ver"
+  neutrosNote.innerHTML = neutros.length ? `Não contam como gasto nem ganho: <span class="money">${fmt(sum(neutros, n=>n.total))}</span> <button type="button" id="btnVerNeutros">Ver</button>` : '';
+  neutrosNote.title = neutros.map(n=>`${n.categoria}: ${fmt(n.total)} (${n.n})`).join(' · ');
   heroPill.textContent = S.entradas>0
-    ? (S.saidas>S.entradas ? 'Saídas acima das entradas' : `${pct(S.saidas/S.entradas)} das entradas gastas`)
+    ? (S.saidas>S.entradas ? 'gastou mais do que entrou' : `${pct(S.saidas/S.entradas)} gasto`)
     : (S.saidas>0 ? 'Sem entradas neste mês' : '');
 
   const recursos = config.salario + config.vr*config.dias + config.vt*config.dias;
@@ -632,11 +648,11 @@ function renderCategories(){
   }
   const total = sum(rows, r=>r.total);
   catStack.innerHTML = rows.map(r=>`<i style="flex:${r.total};--c:${catMeta(r.categoria).color}"></i>`).join('');
-  catList.innerHTML = rows.slice(0,5).map(r=>{
+  catList.innerHTML = rows.slice(0,4).map(r=>{
     const m = catMeta(r.categoria);
     return `<button type="button" class="catRow" data-category="${escapeHtml(r.categoria)}" style="--c:${m.color}">`
       + `<span class="catIcon" aria-hidden="true">${m.emoji}</span>`
-      + `<span class="catName">${escapeHtml(r.categoria)}<small>${pct(r.total/total)} das saídas</small></span>`
+      + `<span class="catName">${escapeHtml(r.categoria)}<small>${pct(r.total/total)}</small></span>`
       + `<span class="catAmt money">${fmt(r.total)}</span></button>`;
   }).join('');
 }
@@ -660,7 +676,7 @@ function sortRecentFirst(list){
   return list.map((t,i)=>[t,i]).sort((a,b)=> (b[0].data||'').localeCompare(a[0].data||'') || b[1]-a[1]).map(x=>x[0]);
 }
 function renderRecent(monthList){
-  const items = sortRecentFirst(monthList).slice(0,5);
+  const items = sortRecentFirst(monthList).slice(0,4);
   recentList.innerHTML = items.length
     ? `<div class="txGroup">${items.map(txItem).join('')}</div>`
     : `<div class="empty">Nenhum lançamento em ${escapeHtml(monthLabel(selectedMonth))}.</div>`;
@@ -1364,7 +1380,7 @@ btnIosHintClose.addEventListener('click', ()=>{
 // ---- Render geral ----
 
 // ---- Sincronização entre aparelhos (criptografada; veja docs/sincronizacao.md) ----
-const APP_VERSION = 'v31'; // igual ao cache do sw.js
+const APP_VERSION = 'v32'; // igual ao cache do sw.js
 const SYNC_KEY = 'meu-financeiro-sync';
 let syncCfg = null, syncTimer = null, syncBusy = false, syncMsg = {text:'', err:false};
 function loadSyncCfg(){ try{ syncCfg = JSON.parse(localStorage.getItem(SYNC_KEY)||'null'); }catch(e){ syncCfg = null; } }
