@@ -578,3 +578,23 @@ test('VR: três saldos separados; gasto no benefício não sai da conta', () => 
   // sem VR cadastrado, "Benefício" continua na conta (como antes)
   assert.equal(lib.accountsOverview(t, { contas: config.contas.slice(0, 2) }, '2026-12-02')[0].saldo, 1000 - 245);
 });
+
+test('cofres: reserva antiga vira o cofre de emergência; cada cofre soma o que é dele', () => {
+  const antigo = lib.cofresOf({ reservaAtual: 2000, reservaData: '2026-12-01', reservaCdi: 130 });
+  assert.deepEqual([antigo.length, antigo[0].nome, antigo[0].valor, antigo[0].emergencia], [1, 'Reserva de emergência', 2000, true]);
+  const config = { cdiAnual: 13.65, cofres: [
+    { id: 'e', nome: 'Reserva de emergência', valor: 2000, data: '2026-12-01', cdi: 130, emergencia: true },
+    { id: 'v', nome: 'Viagem', valor: 500, data: '2026-12-01', cdi: 100 },
+  ] };
+  const t = [
+    { id: '1', data: '2026-12-02', valor: 100, tipo: 'Saída', categoria: 'Reserva', forma: 'Pix' },           // sem cofre: emergência
+    { id: '2', data: '2026-12-02', valor: 80, tipo: 'Saída', categoria: 'Investimentos', forma: 'Pix' },      // sem cofre: o outro
+    { id: '3', data: '2026-12-02', valor: 30, tipo: 'Saída', categoria: 'Reserva', forma: 'Pix', cofre: 'v' }, // escolhido
+    { id: '4', data: '2026-12-02', valor: 20, tipo: 'Entrada', categoria: 'Resgate', forma: 'Pix', cofre: 'v' },
+  ];
+  const [e, v] = lib.cofresOverview(t, config, '2026-12-02', { '2026-12-02': 0 });
+  assert.equal(e.valor, 2100);
+  assert.equal(v.valor, 500 + 80 + 30 - 20);
+  // sem nenhum marcado como emergência, o primeiro vira
+  assert.equal(lib.cofresOf({ cofres: [{ id: 'a', nome: 'A' }, { id: 'b', nome: 'B' }] })[0].emergencia, true);
+});

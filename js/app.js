@@ -3,7 +3,7 @@
 const { fmt, pct, escapeHtml, pad2, todayISO, curMonth, shiftMonth, monthLabel, monthShort, normalizeImportText,
         parseImportNumber, parseImportDate, monthlyTotals, matchesSearch, backupStatus,
         dayLabel, groupByDay, categoryTotals, monthSummary, installmentSchedule, dataWarnings, recategorize,
-        applyCategoryToSimilar, isNeutral, parseInstallment, ruleKey, guessCategory, importSanity, accountBalance, cardSummary, fixInstallmentDates, suggestFatura, neutralSummary, NEUTRAL_CATEGORIES, merchantKey, entitiesOf, belongsTo, entityConfig, accountsOverview, cardsOverview, defaultEntities, reserveValue, parseCdiSeries, benefitsOverview, entityLabel, kindOf } = FinLib;
+        applyCategoryToSimilar, isNeutral, parseInstallment, ruleKey, guessCategory, importSanity, accountBalance, cardSummary, fixInstallmentDates, suggestFatura, neutralSummary, NEUTRAL_CATEGORIES, merchantKey, entitiesOf, belongsTo, entityConfig, accountsOverview, cardsOverview, defaultEntities, reserveValue, parseCdiSeries, benefitsOverview, entityLabel, kindOf, cofresOf, cofreOf, cofresOverview } = FinLib;
 
 let transactions = [];
 let editingId = null;
@@ -41,9 +41,13 @@ function ensureEntities(){
   config = {...config, contas: ents, faturasPagas: pagas};
 }
 
+// Cofres: na primeira vez, a reserva antiga vira o cofre "Reserva de emergência". Cofre sem data começa hoje.
 function ensureReserva(){
   if(!config.reservaData) config = {...config, reservaData: todayISO()};
   if(!(Number(config.reservaCdi)>0)) config = {...config, reservaCdi: 130};
+  const cofres = cofresOf(config);
+  if(!Array.isArray(config.cofres) || !config.cofres.length || cofres.some(c=>!c.data))
+    config = {...config, cofres: cofres.map(c=>({...c, data: c.data || todayISO(), cdi: Number(c.cdi)>0 ? c.cdi : 130}))};
 }
 
 function loadLocalState(){
@@ -168,12 +172,20 @@ function fillContaSelect(conta, cartao){
   cartaoSel.value = cards.some(c=>c.id===cartao) ? cartao : cards[0].id;
 }
 forma.addEventListener('change', ()=>fillContaSelect(contaSel.value, cartaoSel.value));
+const CAT_COFRE = ['Reserva','Investimentos','Resgate'];
+function fillCofreSelect(cofreId){
+  const cofres = cofresOf(config);
+  rowCofre.hidden = !(CAT_COFRE.includes(categoria.value) && cofres.length>1);
+  cofreSel.innerHTML = cofres.map(c=>`<option value="${escapeHtml(c.id)}">${escapeHtml(c.nome)}</option>`).join('');
+  cofreSel.value = cofreOf({cofre:cofreId, categoria:categoria.value}, cofres).id;
+}
+categoria.addEventListener('change', ()=>fillCofreSelect(rowCofre.hidden ? '' : cofreSel.value));
 categoria.addEventListener('change', ()=>fillContaSelect(contaSel.value, cartaoSel.value));
 
 function openForm(){
   editingId = null; categoriaTouched = false; form.reset(); setTipo('Saída'); categoria.value = DEFAULT_CAT['Saída']; pago.value = 'Sim'; data.value = todayISO();
   modalTitle.textContent = 'Novo lançamento'; btnSubmit.textContent = 'Salvar lançamento'; btnDeleteTx.hidden = true;
-  fillContaSelect();
+  fillContaSelect(); fillCofreSelect();
   transactionModal.showModal();
   setTimeout(()=>valor.focus(), 60);
 }
@@ -190,7 +202,7 @@ function startEdit(id){
   categoria.value = t.categoria; desc.value = t.descricao;
   valor.value = t.valor; forma.value = t.forma; pago.value = t.pago;
   btnSubmit.textContent = 'Salvar alterações'; btnDeleteTx.hidden = false;
-  modalTitle.textContent = 'Editar lançamento'; fillContaSelect(t.conta, t.cartao); transactionModal.showModal();
+  modalTitle.textContent = 'Editar lançamento'; fillContaSelect(t.conta, t.cartao); fillCofreSelect(t.cofre); transactionModal.showModal();
 }
 btnDeleteTx.addEventListener('click', ()=>{
   if(!editingId) return;
@@ -225,6 +237,7 @@ form.addEventListener('submit', e=>{
   const payload = { ...(prev||{}), descricao:d, valor:v, tipo:tipo.value, categoria:categoria.value, forma:forma.value,
     pago:pago.value, data: data.value || todayISO() };
   if(!rowConta.hidden) payload.conta = contaSel.value;
+  if(!rowCofre.hidden) payload.cofre = cofreSel.value; else if(!CAT_COFRE.includes(payload.categoria)) delete payload.cofre;
   if(!rowCartaoFatura.hidden) payload.cartao = cartaoSel.value; else if(payload.categoria!=='Fatura paga') delete payload.cartao;
   if((prev && (prev.manual || prev.categoria!==payload.categoria)) || (!prev && categoriaTouched)) payload.manual = true; // categoria escolhida por você: o Reanalisar não mexe
   if(editingId){
@@ -255,7 +268,8 @@ async function refreshCdi(){
   try{
     const hoje = todayISO();
     const cache = JSON.parse(localStorage.getItem(CDI_KEY)||'null');
-    const inicio = config.reservaData && config.reservaData < hoje ? config.reservaData : hoje;
+    const datas = cofresOf(config).map(c=>c.data).filter(Boolean).sort();
+    const inicio = datas[0] && datas[0] < hoje ? datas[0] : hoje;
     if(cache && cache.fetchedAt===hoje && cache.from<=inicio) return;
     const url = `https://api.bcb.gov.br/dados/serie/bcdata.sgs.12/dados?formato=json&dataInicial=${brDate(inicio)}&dataFinal=${brDate(hoje)}`;
     const res = await fetch(url, {cache:'no-store', referrerPolicy:'no-referrer'});
@@ -267,42 +281,96 @@ async function refreshCdi(){
     render();
   }catch(e){ /* sem internet: usa a última taxa guardada ou a taxa anual de reserva */ }
 }
-function reservaAgora(){ return reserveValue(transactions, config, todayISO(), cdiRates); }
+function cofresAgora(){ return cofresOverview(transactions, config, todayISO(), cdiRates); }
 const dd2 = iso => iso.slice(8,10)+'/'+iso.slice(5,7);
+let cofreAberto = '';
 
-function showReservaModal(){
-  const R = reservaAgora();
-  const falta = Math.max(config.metaReserva-R.valor,0);
-  const rawPct = config.metaReserva>0 ? R.valor/config.metaReserva : 0;
-  const meses = config.investAlvo>0 ? Math.ceil(falta/config.investAlvo) : null;
+function showReservaModal(id){
+  const all = cofresAgora();
+  const R = all.find(x=>x.cofre.id===id) || all[0];
+  cofreAberto = R.cofre.id;
+  const emerg = Boolean(R.cofre.emergencia) && config.metaReserva>0;
+  reservaTitle.textContent = R.cofre.nome;
   reservaModalValue.textContent = fmt(R.valor);
-  reservaModalMeta.textContent = `de ${fmt(config.metaReserva)} · ${pct(Math.min(rawPct,1))} da meta`;
-  reservaModalBar.style.width = `${Math.min(rawPct,1)*100}%`;
-  reservaModalBar.classList.toggle('achieved',rawPct>=1);
-  reservaModalExtra.textContent = falta>0
-    ? (meses ? `Faltam ${fmt(falta)}. No ritmo atual (${fmt(config.investAlvo)}/mês), isso leva cerca de ${meses} ${meses===1?'mês':'meses'}.` : `Faltam ${fmt(falta)}.`)
-    : 'Meta atingida 🎉';
+  reservaModalMeta.hidden = !emerg; reservaModalBar.parentElement.hidden = !emerg; reservaModalExtra.hidden = !emerg;
+  if(emerg){
+    const falta = Math.max(config.metaReserva-R.valor,0);
+    const rawPct = R.valor/config.metaReserva;
+    const meses = config.investAlvo>0 ? Math.ceil(falta/config.investAlvo) : null;
+    reservaModalMeta.textContent = `de ${fmt(config.metaReserva)} · ${pct(Math.min(rawPct,1))} da meta`;
+    reservaModalBar.style.width = `${Math.min(rawPct,1)*100}%`;
+    reservaModalBar.classList.toggle('achieved',rawPct>=1);
+    reservaModalExtra.textContent = falta>0
+      ? (meses ? `Faltam ${fmt(falta)} (cerca de ${meses} ${meses===1?'mês':'meses'} guardando ${fmt(config.investAlvo)}/mês).` : `Faltam ${fmt(falta)}.`)
+      : 'Meta atingida 🎉';
+  }
   const d = R.from.slice(8,10)+'/'+R.from.slice(5,7)+'/'+R.from.slice(0,4);
-  reservaModalConta.innerHTML = `<div><span>Valor informado em ${d}</span><b class="money">${fmt(R.base)}</b></div>`
-    + `<div><span>Aportes (Reserva e Investimentos)</span><b class="money pos">+ ${fmt(R.aportes)}</b></div>`
-    + `<div><span>Resgates</span><b class="money neg">− ${fmt(R.resgates)}</b></div>`
-    + `<div><span>Rendimento (${pct(R.fator)} do CDI)</span><b class="money pos">+ ${fmt(R.rendimento)}</b></div>`
-    + `<p class="hint">CDI ${R.cdiAnual.toLocaleString('pt-BR',{maximumFractionDigits:2})}% a.a. → ${R.taxaAnual.toLocaleString('pt-BR',{maximumFractionDigits:2})}% a.a. na reserva. Valor bruto, antes do imposto de renda${R.estimado ? '; os últimos dias usam a última taxa conhecida' : ''}. Taxas do Banco Central.</p>`
-    + (R.itens.length ? `<h4 class="groupTitle">Lançamentos que entraram</h4>` + R.itens.slice(0,8).map(x=>
-        `<div><span>${dd2(x.data)} · ${escapeHtml(x.descricao||'')}</span><b class="money ${x.delta>0?'pos':'neg'}">${x.delta>0?'+':'−'} ${fmt(Math.abs(x.delta))}</b></div>`).join('')
-        + (R.itens.length>8 ? `<p class="hint">e mais ${R.itens.length-8}.</p>` : '') : '')
-    + (R.antes ? `<p class="hint">${R.antes} lançamento(s) de Reserva ou Investimentos antes de ${d} não entram: o valor informado já os inclui. Se não incluía, troque a data do valor em Planejar.</p>` : '')
-    + `<p class="hint">Para somar aqui, lance uma <b>saída</b> com a categoria <b>Reserva</b> ou <b>Investimentos</b>. Para tirar, uma entrada com <b>Resgate</b>.</p>`;
+  reservaModalConta.innerHTML = `<div><span>Valor em ${d}</span><b class="money">${fmt(R.base)}</b></div>`
+    + `<div><span>Guardado depois</span><b class="money pos">+ ${fmt(R.aportes)}</b></div>`
+    + (R.resgates ? `<div><span>Resgatado</span><b class="money neg">− ${fmt(R.resgates)}</b></div>` : '')
+    + `<div><span>Rendeu (${pct(R.fator)} do CDI)</span><b class="money pos">+ ${fmt(R.rendimento)}</b></div>`
+    + (R.itens.length ? R.itens.slice(0,6).map(x=>
+        `<div><span>${dd2(x.data)} · ${escapeHtml(x.descricao||'')}</span><b class="money ${x.delta>0?'pos':'neg'}">${x.delta>0?'+':'−'} ${fmt(Math.abs(x.delta))}</b></div>`).join('') : '')
+    + `<p class="hint">~${R.taxaAnual.toLocaleString('pt-BR',{maximumFractionDigits:1})}% a.a. (CDI ${R.cdiAnual.toLocaleString('pt-BR',{maximumFractionDigits:2})}%), bruto, antes do IR.`
+    + (R.antes ? ` ${R.antes} lançamento(s) de antes de ${d} já estão no valor.` : '') + '</p>';
   reservaModal.showModal();
 }
-reservaCard.addEventListener('click', showReservaModal);
-btnInvestDetalhes.addEventListener('click', showReservaModal);
+iList.addEventListener('click', e=>{ const b = e.target.closest('[data-cofre]'); if(b) showReservaModal(b.dataset.cofre); });
 btnCloseReserva.addEventListener('click', ()=>reservaModal.close());
 btnUpdateReserva.addEventListener('click', ()=>{
   reservaModal.close();
   goTab('plan');
-  cfgReservaAtual.focus(); cfgReservaAtual.select();
-  cfgReservaAtual.scrollIntoView({behavior:'smooth',block:'center'});
+  const inp = cofresList.querySelector(`input[data-cofre="${CSS.escape(cofreAberto)}"][data-f="valor"]`);
+  if(inp){ inp.focus(); inp.select(); inp.scrollIntoView({behavior:'smooth',block:'center'}); }
+});
+
+// ---- Cofres (Planejar) ----
+function renderCofresSettings(){
+  const cofres = cofresOf(config);
+  cofresList.innerHTML = cofres.map(c=>{
+    const id = escapeHtml(c.id);
+    return `<div class="group">`
+      + `<label class="row"><span>Nome</span><input type="text" data-cofre="${id}" data-f="nome" value="${escapeHtml(c.nome)}" autocomplete="off"></label>`
+      + `<label class="row"><span>Valor</span><i class="unit">R$</i><input type="number" step="any" inputmode="decimal" data-cofre="${id}" data-f="valor" value="${c.valor||''}"></label>`
+      + `<label class="row"><span>Data deste valor</span><input type="date" data-cofre="${id}" data-f="data" value="${escapeHtml(c.data||'')}"></label>`
+      + `<label class="row"><span>Rende (% do CDI)</span><i class="unit">%</i><input type="number" step="any" inputmode="decimal" data-cofre="${id}" data-f="cdi" value="${c.cdi||''}"></label>`
+      + `<label class="row"><span>É a reserva de emergência</span><input type="radio" name="cofreEmerg" data-cofre="${id}" data-f="emergencia" ${c.emergencia?'checked':''}></label>`
+      + (cofres.length>1 ? `<button type="button" class="row action danger" data-delcofre="${id}"><span>Remover ${escapeHtml(c.nome)}</span></button>` : '')
+      + '</div>';
+  }).join('');
+}
+cofresList.addEventListener('change', e=>{
+  const inp = e.target.closest('input[data-cofre]'); if(!inp) return;
+  const f = inp.dataset.f, id = inp.dataset.cofre;
+  let cofres = cofresOf(config);
+  if(f==='emergencia') cofres = cofres.map(c=>({...c, emergencia: c.id===id}));
+  else{
+    let v = inp.value;
+    if(f==='nome'){ v = v.trim(); if(!v){ renderCofresSettings(); return; } }
+    else if(f==='data') v = v || todayISO();
+    else v = parseFloat(v)||0;
+    // valor ou data mudou: guarda o momento; o que for lançado depois, mesmo hoje, soma
+    const extra = (f==='valor' || f==='data') ? {em: Date.now()} : {};
+    cofres = cofres.map(c=>c.id===id ? {...c, [f]:v, ...extra} : c);
+  }
+  config = {...config, cofres};
+  saveLocalState(); render(); refreshCdi();
+});
+cofresList.addEventListener('click', e=>{
+  const b = e.target.closest('button[data-delcofre]'); if(!b) return;
+  const c = cofresOf(config).find(x=>x.id===b.dataset.delcofre); if(!c) return;
+  if(!window.confirm(`Remover o cofre "${c.nome}"? Os lançamentos dele passam para a reserva de emergência.`)) return;
+  let cofres = cofresOf(config).filter(x=>x.id!==c.id);
+  if(!cofres.some(x=>x.emergencia)) cofres = cofres.map((x,i)=>i===0 ? {...x, emergencia:true} : x);
+  config = {...config, cofres};
+  saveLocalState(); renderCofresSettings(); render();
+});
+btnAddCofre.addEventListener('click', ()=>{
+  const cofres = cofresOf(config);
+  const novo = {id:'cf_'+Math.random().toString(36).slice(2,8), nome:`Cofre ${cofres.length+1}`, valor:0, data:todayISO(), em:Date.now(), cdi:130, emergencia:false};
+  config = {...config, cofres:[...cofres, novo]};
+  saveLocalState(); renderCofresSettings(); render();
+  showToast('Cofre adicionado ✓ · dê um nome e informe o valor');
 });
 
 // ---- Configurações (aba Planejar) ----
@@ -373,21 +441,16 @@ function fillCfgForm(){
   cfgFaculdade.value=config.faculdade; cfgCelular.value=config.celular; cfgParcelasRestantes.value=config.parcelasRestantes;
   cfgCartao.value=config.cartao; cfgLazer.value=config.lazer; cfgInvestAlvo.value=config.investAlvo;
   cfgMetaReserva.value=config.metaReserva; cfgMetaPatrim.value=config.metaPatrim;
-  cfgReservaAtual.value=config.reservaAtual; cfgPatrimAtual.value=config.patrimAtual;
-  cfgReservaData.value=config.reservaData||''; cfgReservaCdi.value=config.reservaCdi||''; cfgCdiAnual.value=config.cdiAnual||'';
-  renderContasSettings();
+  cfgPatrimAtual.value=config.patrimAtual; cfgCdiAnual.value=config.cdiAnual||'';
+  renderContasSettings(); renderCofresSettings();
 }
 btnSaveCfg.addEventListener('click', ()=>{
   const n = el => parseFloat(el.value)||0;
   // trocou o valor da reserva sem mexer na data: o novo valor vale a partir de hoje
-  const reservaData = (n(cfgReservaAtual)!==config.reservaAtual && cfgReservaData.value===(config.reservaData||'')) ? todayISO() : (cfgReservaData.value||todayISO());
-  // Valor ou data da reserva mudou: guarda o momento; o que for lançado depois, mesmo hoje, soma.
-  const reservaEm = (n(cfgReservaAtual)!==config.reservaAtual || reservaData!==config.reservaData) ? Date.now() : (config.reservaEm||0);
   config = {
     ...config, salario:n(cfgSalario), dias:n(cfgDias), vr:n(cfgVr), vt:n(cfgVt), faculdade:n(cfgFaculdade), celular:n(cfgCelular),
     parcelasRestantes:n(cfgParcelasRestantes), cartao:n(cfgCartao), lazer:n(cfgLazer), investAlvo:n(cfgInvestAlvo),
-    metaReserva:n(cfgMetaReserva), metaPatrim:n(cfgMetaPatrim), reservaAtual:n(cfgReservaAtual), patrimAtual:n(cfgPatrimAtual),
-    reservaData, reservaEm, reservaCdi:n(cfgReservaCdi)||130, cdiAnual:n(cfgCdiAnual)||13.65
+    metaReserva:n(cfgMetaReserva), metaPatrim:n(cfgMetaPatrim), patrimAtual:n(cfgPatrimAtual), cdiAnual:n(cfgCdiAnual)||13.65
   };
   saveLocalState(); render();
   showToast('Alterações salvas ✓');
@@ -419,7 +482,7 @@ function renderGeral(){
   cEntradas.textContent = fmt(S.entradas - (temVr ? S.entradasBeneficio : 0));
   cSaidas.textContent = fmt(S.saidas - S.noCartao - (temVr ? S.noBeneficio : 0));
   cList.innerHTML = accs.slice(1).map(a=>`<div class="kRow"><span>${escapeHtml(a.entity.nome)}</span><b class="money">${a.configurado ? fmt(a.saldo) : '—'}</b></div>`).join('');
-  cNote.textContent = (accs.length>1 ? 'Entradas e saídas somam todas as contas. ' : '') + (S.faturasPagas ? `Pagou de fatura neste mês: ${fmt(S.faturasPagas)} (já contado nas compras do cartão)` : '');
+  cNote.textContent = '';
 
   // 2) Cartões: fatura aberta, faturas fechadas a pagar e limite
   const cards = cardsOverview(transactions, config, hoje);
@@ -438,28 +501,26 @@ function renderGeral(){
     `<div class="kRow"><span>${varios ? escapeHtml(c.entity.nome)+' · ' : ''}${i.due ? 'Vence '+dd(i.due) : 'Fatura de '+i.key.slice(5,7)+'/'+i.key.slice(0,4)}${i.status==='vencida'?' · vencida':''}${i.pago>0?' · pago '+fmt(i.pago):''}</span><b class="money">${fmt(i.faltam)}</b><button type="button" data-paga="${escapeHtml(c.entity.id+'|'+i.key)}">Já paguei</button></div>`).join('')
     + cards.slice(1).map(c=>`<div class="kRow"><span>${escapeHtml(c.entity.nome)} · aberta${c.aberta.due ? ' · vence '+dd(c.aberta.due) : ''}${c.limite>0 ? ' · livre '+fmt(Math.max(c.livre,0)) : ''}</span><b class="money">${fmt(c.aberta.total)}</b></div>`).join('');
   kLivre.textContent = card.limite>0 ? fmt(Math.max(card.livre,0)) : '—';
-  kNote.textContent = card.limite>0 ? `${fmt(card.usado)} do limite de ${fmt(card.limite)} em uso: fatura aberta + faturas a pagar + ${fmt(card.parcelas)} em parcelas que ainda vão vir` : '';
+  kNote.textContent = '';
 
   // 3) Cartão benefício (VR): cada saldo separado
   vrCard.hidden = !temVr;
   if(temVr){
     bLabel.textContent = vrs.length===1 ? vrs[0].grupo : 'Benefícios';
+    bSub.textContent = S.noBeneficio>0 ? `gasto no mês ${fmt(S.noBeneficio)}` : '';
     bList.innerHTML = vrs.map(g=>g.saldos.map(w=>
       `<div><small>${vrs.length>1 ? escapeHtml(g.grupo)+' · ' : ''}${escapeHtml(w.entity.nome)}</small><b class="money">${w.configurado ? fmt(w.saldo) : '—'}</b></div>`).join('')).join('');
-    bEntradas.textContent = fmt(S.entradasBeneficio); bSaidas.textContent = fmt(S.noBeneficio);
-    const semSaldo = vrs.some(g=>g.saldos.some(w=>!w.configurado));
-    bNote.textContent = semSaldo ? 'Informe cada saldo em Planejar → Contas e cartões. ' : '';
-    bNote.textContent += 'Lance os gastos do VR com a forma "Benefício" e escolha o saldo.';
   }
 
-  // 4) Investimentos: o cofrinho, com aportes e rendimento pelo CDI
-  const R = reservaAgora();
-  iValor.textContent = fmt(R.valor);
-  iPill.textContent = R.fator>0 ? `Rende ${pct(R.fator)} do CDI · ~${R.taxaAnual.toLocaleString('pt-BR',{maximumFractionDigits:1})}% a.a.` : '';
-  const aportesMes = sum(R.itens.filter(x=>x.data.startsWith(selectedMonth)), x=>x.delta);
-  iAportes.textContent = fmt(aportesMes);
-  iRendeu.textContent = fmt(R.rendimento);
-  iRendeuLabel.textContent = `Rendeu desde ${dd(R.from)}`;
+  // 4) Investimentos: cada cofre separado; a reserva de emergência mostra a meta
+  const cofres = cofresAgora();
+  const rendeu = sum(cofres, c=>c.rendimento);
+  iSub.textContent = rendeu>=0.01 ? `rendeu ${fmt(rendeu)}` : '';
+  iList.innerHTML = cofres.map(c=>{
+    const meta = c.cofre.emergencia && config.metaReserva>0 ? Math.min(c.valor/config.metaReserva,1) : null;
+    return `<button type="button" data-cofre="${escapeHtml(c.cofre.id)}"><small>${escapeHtml(c.cofre.nome)}</small><b class="money">${fmt(c.valor)}</b>`
+      + (meta!==null ? `<i class="miniBar"><i style="width:${(meta*100).toFixed(1)}%"></i></i><small>${pct(meta)} da meta</small>` : '') + '</button>';
+  }).join('');
 
   // 5) Resultado do mês: tudo que foi gasto, na conta, no cartão ou no VR
   heroMonth.textContent = monthLabel(selectedMonth);
@@ -480,13 +541,6 @@ function renderGeral(){
   vRecursos.textContent = fmt(recursos);
   vDespesas.textContent = fmt(despesas);
   vSaldoPlan.textContent = fmt(recursos-despesas);
-
-  const rRaw = config.metaReserva>0 ? R.valor/config.metaReserva : 0;
-  setRing(gReservaRing, gReservaPct, rRaw);
-  gReservaInfo.textContent = `${fmt(R.valor)} de ${fmt(config.metaReserva)}` + (R.rendimento>=0.01 ? ` · rendeu ${fmt(R.rendimento)}` : '');
-  const pRaw = config.metaPatrim>0 ? config.patrimAtual/config.metaPatrim : 0;
-  setRing(gPatrimRing, gPatrimPct, pRaw);
-  gPatrimInfo.textContent = `${fmt(config.patrimAtual)} de ${fmt(config.metaPatrim)}`;
 
   gParcelas.textContent = config.parcelasRestantes>0 ? `${config.parcelasRestantes} restante${config.parcelasRestantes===1?'':'s'}` : 'Quitado';
   gParcelasInfo.textContent = config.parcelasRestantes>0
@@ -1188,7 +1242,7 @@ btnIosHintClose.addEventListener('click', ()=>{
 // ---- Render geral ----
 
 // ---- Sincronização entre aparelhos (criptografada; veja docs/sincronizacao.md) ----
-const APP_VERSION = 'v24'; // igual ao cache do sw.js
+const APP_VERSION = 'v25'; // igual ao cache do sw.js
 const SYNC_KEY = 'meu-financeiro-sync';
 let syncCfg = null, syncTimer = null, syncBusy = false, syncMsg = {text:'', err:false};
 function loadSyncCfg(){ try{ syncCfg = JSON.parse(localStorage.getItem(SYNC_KEY)||'null'); }catch(e){ syncCfg = null; } }
@@ -1316,7 +1370,7 @@ function render(){
   populateFilters();
   fMes.value = selectedMonth;
   loadSyncCfg(); renderSync();
-  if(!localStorage.getItem(STORAGE_KEY) || JSON.parse(localStorage.getItem(STORAGE_KEY)||'{}').config?.reservaData!==config.reservaData) saveLocalState();
+  if(!localStorage.getItem(STORAGE_KEY) || JSON.stringify(JSON.parse(localStorage.getItem(STORAGE_KEY)||'{}').config?.cofres)!==JSON.stringify(config.cofres)) saveLocalState();
   render();
   scheduleSync();
   refreshCdi();

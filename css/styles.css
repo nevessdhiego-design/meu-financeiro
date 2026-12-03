@@ -422,10 +422,30 @@ html:has(#splash){overflow:hidden;}
 .hero.invest{background:linear-gradient(150deg,#123247,#1d5a78);}
 .hero[hidden],.kv div[hidden],.seg button[hidden]{display:none;}
 .vrGrid{position:relative;z-index:2;display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:8px;margin:10px 0 2px;}
-.vrGrid div{padding:10px 12px;border-radius:14px;background:rgba(255,255,255,.12);min-width:0;}
+.vrGrid>div,.vrGrid>button{padding:10px 12px;border-radius:14px;background:rgba(255,255,255,.12);min-width:0;text-align:left;color:inherit;font:inherit;}
+.vrGrid>button{cursor:pointer;transition:background .15s;}
+.vrGrid>button:hover{background:rgba(255,255,255,.2);}
+.hero.mini{padding:16px 18px 14px;}
+.hero.mini .vrGrid{margin-top:8px;}
+.miniBar{display:block;height:4px;margin:6px 0 3px;border-radius:99px;background:rgba(255,255,255,.2);overflow:hidden;}
+.miniBar>i{display:block;height:100%;background:#fff;border-radius:99px;}
+.bar[hidden],.reserveMeta[hidden],.reserveExtra[hidden]{display:none;}
+@media (min-width:1100px){.hero.mini{padding:18px 22px 16px;}}
 .vrGrid small{display:block;font-size:.74rem;opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .vrGrid b{display:block;margin-top:2px;font-size:1.15rem;font-weight:750;letter-spacing:-.01em;}
 .heroBtn{position:relative;z-index:2;margin-top:12px;padding:6px 14px;border-radius:999px;background:rgba(255,255,255,.16);color:#fff;font-size:.78rem;font-weight:700;}
 .heroBtn:hover{background:rgba(255,255,255,.24);}
 .addRow{flex-wrap:wrap;}
 #reservaModalConta .groupTitle{margin:14px 0 4px;}
+
+/* ---- Início mais compacto ---- */
+.hero{padding:16px 18px 14px;}
+.heroValue{font-size:clamp(1.7rem,7.5vw,2.3rem);margin:0 0 4px;}
+.heroSplit{margin-top:8px;padding-top:10px;}
+.heroSplit small{display:inline;}
+.heroSplit strong{display:block;font-size:1rem;}
+.vrGrid{grid-template-columns:repeat(auto-fit,minmax(88px,1fr));gap:6px;}
+.vrGrid>div,.vrGrid>button{padding:8px 10px;}
+.vrGrid b{font-size:1rem;white-space:nowrap;}
+@media (min-width:1100px){.hero{padding:20px 24px 18px;}}
+.row input[type="radio"]{flex:0 0 auto;width:22px;height:22px;accent-color:var(--brand);appearance:auto;}

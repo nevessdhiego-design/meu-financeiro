@@ -873,6 +873,31 @@
     return { valor, base, from, aportes, resgates, rendimento, diasUteis, fator, itens, antes, cdiAnual: annualFromDaily(taxaReserva), taxaAnual: annualFromDaily(taxaHoje), estimado: !ultima || ultima < refISO };
   }
 
+  // ---- Cofres (cofrinhos): cada um com o seu valor e rendimento; um deles é a reserva de emergência ----
+  // config.cofres = [{ id, nome, valor, data, em, cdi, emergencia }]. Sem a lista, nasce um cofre com a reserva antiga.
+  function cofresOf(config) {
+    const list = Array.isArray(config.cofres) ? config.cofres.filter((c) => c && c.id) : [];
+    if (list.length) return list.some((c) => c.emergencia) ? list : list.map((c, i) => (i === 0 ? { ...c, emergencia: true } : c));
+    return [{ id: 'cofre1', nome: 'Reserva de emergência', valor: Number(config.reservaAtual) || 0, data: config.reservaData || '', em: Number(config.reservaEm) || 0, cdi: Number(config.reservaCdi) || 130, emergencia: true }];
+  }
+  // Para qual cofre vai o lançamento: o escolhido; senão Investimentos vai para o primeiro cofre que não é a reserva de emergência,
+  // e Reserva ou Resgate vão para a reserva de emergência.
+  function cofreOf(t, cofres) {
+    const escolhido = cofres.find((c) => c.id === t.cofre);
+    if (escolhido) return escolhido;
+    const emerg = cofres.find((c) => c.emergencia) || cofres[0];
+    if (t.categoria === 'Investimentos') return cofres.find((c) => !c.emergencia) || emerg;
+    return emerg;
+  }
+  function cofresOverview(transactions, config, refISO, cdi = {}) {
+    const cofres = cofresOf(config);
+    return cofres.map((cofre) => ({
+      cofre,
+      ...reserveValue(transactions.filter((t) => cofreOf(t, cofres).id === cofre.id),
+        { reservaAtual: cofre.valor, reservaData: cofre.data, reservaEm: cofre.em, reservaCdi: cofre.cdi, cdiAnual: config.cdiAnual }, refISO, cdi),
+    }));
+  }
+
   // O que NÃO conta como ganho nem gasto no mês (fatura paga, transferência própria, resgate): para mostrar e conferir.
   function neutralSummary(transactions, month) {
     const by = new Map();
@@ -988,6 +1013,6 @@
     decodeBytes, parseBankDate, parseMoney, parseCSV, parseBankCSV, parseOFX,
     pdfItemsToLines, parsePdfStatement, guessCategory, guessForma, bankTransactions, markDuplicates,
     NEUTRAL_CATEGORIES, isNeutral, parseInstallment, merchantKey, ruleKey, markInternalTransfers, importSanity,
-    monthSummary, accountBalance, invoiceCycle, cardSummary, parseCdiSeries, reserveValue, defaultEntities, entitiesOf, belongsTo, entityConfig, accountsOverview, cardsOverview, benefitsOverview, entityLabel, kindOf, createdAt, faturaKey, suggestFatura, neutralSummary, fixInstallmentDates, installmentSchedule, dataWarnings, recategorize, applyCategoryToSimilar,
+    monthSummary, accountBalance, invoiceCycle, cardSummary, parseCdiSeries, reserveValue, defaultEntities, entitiesOf, belongsTo, entityConfig, accountsOverview, cardsOverview, benefitsOverview, entityLabel, kindOf, createdAt, cofresOf, cofreOf, cofresOverview, faturaKey, suggestFatura, neutralSummary, fixInstallmentDates, installmentSchedule, dataWarnings, recategorize, applyCategoryToSimilar,
   };
 });

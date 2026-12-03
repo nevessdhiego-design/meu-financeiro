@@ -121,25 +121,14 @@ if(document.readyState==='complete')ready();else window.addEventListener('load',
           <div class="heroNote" id="kNote"></div>
         </article>
 
-        <article class="hero vr" id="vrCard" aria-label="Cartão benefício" hidden>
-          <div class="heroLabel"><span id="bLabel">VR</span> <span class="heroSub">saldos de hoje, cada um separado</span></div>
+        <article class="hero mini vr" id="vrCard" aria-label="Cartão benefício" hidden>
+          <div class="heroLabel"><span id="bLabel">VR</span> <span class="heroSub" id="bSub"></span></div>
           <div class="vrGrid" id="bList"></div>
-          <div class="heroSplit">
-            <div><span class="dot in"></span><small>Recebido no mês</small><strong class="money" id="bEntradas">R$ 0,00</strong></div>
-            <div><span class="dot out"></span><small>Gasto no mês</small><strong class="money" id="bSaidas">R$ 0,00</strong></div>
-          </div>
-          <div class="heroNote" id="bNote"></div>
         </article>
 
-        <article class="hero invest" aria-label="Investimentos">
-          <div class="heroLabel">Investimentos <span class="heroSub">cofrinho hoje</span></div>
-          <div class="heroValue money" id="iValor">R$ 0,00</div>
-          <div class="heroPill" id="iPill"></div>
-          <div class="heroSplit">
-            <div><small>Guardado no mês</small><strong class="money" id="iAportes">R$ 0,00</strong></div>
-            <div><small id="iRendeuLabel">Rendeu</small><strong class="money" id="iRendeu">R$ 0,00</strong></div>
-          </div>
-          <button type="button" class="heroBtn" id="btnInvestDetalhes">Ver detalhes</button>
+        <article class="hero mini invest" aria-label="Investimentos">
+          <div class="heroLabel">Investimentos <span class="heroSub" id="iSub"></span></div>
+          <div class="vrGrid" id="iList"></div>
         </article>
 
         <article class="panel insights" id="insightsPanel" hidden>
@@ -159,23 +148,6 @@ if(document.readyState==='complete')ready();else window.addEventListener('load',
             <div id="hVrRow" hidden><dt>&nbsp;&nbsp;no VR</dt><dd class="money" id="hSaidasVr">—</dd></div>
           </dl>
           <p class="hint" id="neutrosNote" hidden></p>
-          <p class="hint">Aqui cada compra conta na data em que foi feita. Pagar a fatura não entra, para não contar em dobro.</p>
-        </article>
-
-        <article class="panel goals">
-          <h3>Reservas</h3>
-          <div class="ringGrid">
-            <button type="button" class="ringTile" id="reservaCard" aria-label="Ver detalhes da reserva de emergência">
-              <span class="ring"><svg viewBox="0 0 36 36" aria-hidden="true"><circle class="ringBg" cx="18" cy="18" r="15.9155"/><circle class="ringFg" id="gReservaRing" cx="18" cy="18" r="15.9155" stroke-dasharray="0 100"/></svg><b id="gReservaPct">0%</b></span>
-              <span class="ringTitle">Reserva de emergência</span>
-              <span class="ringInfo money" id="gReservaInfo"></span>
-            </button>
-            <div class="ringTile">
-              <span class="ring"><svg viewBox="0 0 36 36" aria-hidden="true"><circle class="ringBg" cx="18" cy="18" r="15.9155"/><circle class="ringFg alt" id="gPatrimRing" cx="18" cy="18" r="15.9155" stroke-dasharray="0 100"/></svg><b id="gPatrimPct">0%</b></span>
-              <span class="ringTitle">Patrimônio (renda passiva)</span>
-              <span class="ringInfo money" id="gPatrimInfo"></span>
-            </div>
-          </div>
         </article>
 
         <article class="panel followup">
@@ -269,6 +241,11 @@ if(document.readyState==='complete')ready();else window.addEventListener('load',
         <button type="button" class="btn soft" id="btnAddBeneficio">+ VR (3 saldos)</button>
       </div>
 
+      <h4 class="groupTitle groupMain">Cofres</h4>
+      <p class="note">Cada cofrinho com o valor de agora e quanto rende. Saída com categoria Reserva ou Investimentos entra no cofre escolhido; entrada com Resgate sai dele.</p>
+      <div id="cofresList"></div>
+      <div class="addRow"><button type="button" class="btn soft" id="btnAddCofre">+ Cofre</button></div>
+
       <h4 class="groupTitle">Metas por categoria</h4>
       <div class="group" id="metasGroup">
         <div id="metasList"></div>
@@ -299,10 +276,7 @@ if(document.readyState==='complete')ready();else window.addEventListener('load',
 
       <h4 class="groupTitle">Metas e saldos</h4>
       <div class="group">
-        <label class="row"><span>Meta da reserva</span><i class="unit">R$</i><input type="number" id="cfgMetaReserva" inputmode="decimal" step="any"></label>
-        <label class="row"><span>Reserva: valor</span><i class="unit">R$</i><input type="number" id="cfgReservaAtual" inputmode="decimal" step="any"></label>
-        <label class="row"><span>Data deste valor</span><input type="date" id="cfgReservaData"></label>
-        <label class="row"><span>Reserva rende (% do CDI)</span><i class="unit">%</i><input type="number" id="cfgReservaCdi" inputmode="decimal" step="any"></label>
+        <label class="row"><span>Meta da reserva de emergência</span><i class="unit">R$</i><input type="number" id="cfgMetaReserva" inputmode="decimal" step="any"></label>
         <label class="row"><span>CDI anual sem internet</span><i class="unit">%</i><input type="number" id="cfgCdiAnual" inputmode="decimal" step="any"></label>
         <label class="row"><span>Meta de patrimônio</span><i class="unit">R$</i><input type="number" id="cfgMetaPatrim" inputmode="decimal" step="any"></label>
         <label class="row"><span>Patrimônio: valor atual</span><i class="unit">R$</i><input type="number" id="cfgPatrimAtual" inputmode="decimal" step="any"></label>
@@ -342,6 +316,7 @@ if(document.readyState==='complete')ready();else window.addEventListener('load',
         <select id="forma"><option>Débito</option><option>Crédito</option><option>Pix</option><option>Dinheiro</option><option>Benefício</option><option>Outro</option></select>
       </label>
       <label class="row" id="rowConta" hidden><span id="lbConta">Conta</span><select id="contaSel"></select></label>
+      <label class="row" id="rowCofre" hidden><span>Cofre</span><select id="cofreSel"></select></label>
       <label class="row" id="rowCartaoFatura" hidden><span>Fatura de qual cartão</span><select id="cartaoSel"></select></label>
       <label class="row"><span>Já foi pago?</span><select id="pago"><option>Sim</option><option>Não</option></select></label>
     </div>
