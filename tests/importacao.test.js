@@ -284,6 +284,30 @@ test('dataWarnings avisa mês só de cartão, contagem em dobro da fatura e exce
   assert.ok(lib.dataWarnings(outros, '2026-11').some((w) => w.id === 'muito-outros'));
 });
 
+test('a antiga categoria "Cartão" vira aviso e a correção separa pagamento de fatura de compra no crédito', () => {
+  const t = [
+    { id: 'p', data: '2026-11-05', valor: 300, tipo: 'Saída', categoria: 'Cartão', forma: 'Débito', descricao: 'Pagto cartao' },
+    { id: 'q', data: '2026-11-06', valor: 40, tipo: 'Saída', categoria: 'Cartão', forma: 'Crédito', descricao: 'Ifood pedido' },
+    { id: 'r', data: '2026-11-01', valor: 2000, tipo: 'Entrada', categoria: 'Salário', forma: 'Pix', descricao: 'Salário' },
+  ];
+  const w = lib.dataWarnings(t, '2026-11').find((x) => x.id === 'categoria-cartao');
+  assert.deepEqual(w.fixIds, ['p', 'q']);
+  const r = lib.fixCartaoCategory(t, w.fixIds);
+  assert.equal(r.changed, 2);
+  assert.equal(r.transactions[0].categoria, 'Fatura paga');
+  assert.notEqual(r.transactions[1].categoria, 'Cartão');
+  assert.equal(t[0].categoria, 'Cartão'); // a lista original não é alterada
+  assert.ok(!lib.dataWarnings(r.transactions, '2026-11').some((x) => x.id === 'categoria-cartao'));
+  // pagamento em dobro já é avisado pela "dupla-contagem": não repete no aviso da categoria
+  const dobro = [
+    { id: 'b', data: '2026-11-05', valor: 1000, tipo: 'Saída', categoria: 'Cartão', forma: 'Débito', descricao: 'Pagamento fatura' },
+    { id: 'c', data: '2026-11-02', valor: 900, tipo: 'Saída', categoria: 'Compras', forma: 'Crédito', descricao: 'Loja' },
+  ];
+  const ws = lib.dataWarnings(dobro, '2026-11');
+  assert.ok(ws.some((x) => x.id === 'dupla-contagem'));
+  assert.ok(!ws.some((x) => x.id === 'categoria-cartao'));
+});
+
 test('installmentSchedule projeta as parcelas que faltam a partir da última parcela vista', () => {
   const t = [
     { data: '2026-10-10', valor: 100, tipo: 'Saída', descricao: 'Magalu - Parcela 2/5', categoria: 'Compras' },
@@ -639,4 +663,36 @@ test('compra parcelada lançada à mão: n parcelas, uma por mês, e a fatura im
   // a fatura de janeiro traz a parcela 2/3 com outro nome: casa com a lançada à mão
   const [imp] = lib.markDuplicates(existentes, [{ descricao: 'LOJA TENIS SA 02/03', valor: 33.33, tipo: 'Saída', forma: 'Crédito', data: '2027-01-29' }]);
   assert.deepEqual([imp.duplicado, imp.existingId], [true, 'm1']);
+});
+
+test('editar uma parcela leva só o que mudou para as outras parcelas da mesma compra', () => {
+  const ps = lib.splitInstallments({ descricao: 'Tênis', valor: 90, tipo: 'Saída', forma: 'Crédito', categoria: 'Compras', data: '2026-12-10' }, 3, 'g9')
+    .map((p, i) => ({ ...p, id: `z${i}`, pago: i === 0 ? 'Sim' : 'Não' }));
+  const outra = { id: 'x', descricao: 'Mercado', valor: 10, tipo: 'Saída', categoria: 'Alimentação', data: '2026-12-11' };
+  const lista = [...ps, outra];
+  const depois = { ...ps[1], descricao: 'Tênis corrida 2/3', categoria: 'Lazer', valor: 31, pago: 'Sim' };
+  const r = lib.applyToInstallments(lista, ps[1], depois);
+  assert.equal(r.changed, 2);
+  assert.deepEqual(r.campos.sort(), ['categoria', 'descricao', 'valor']);
+  assert.deepEqual(r.transactions.filter((t) => t.parcelaDe === 'g9' && t.id !== 'z1').map((t) => [t.descricao, t.categoria, t.valor, t.pago, t.data]),
+    [['Tênis corrida 1/3', 'Lazer', 31, 'Sim', '2026-12-10'], ['Tênis corrida 3/3', 'Lazer', 31, 'Não', '2027-02-10']]);
+  assert.equal(r.transactions[3], outra); // compra diferente não muda
+  // só mudou o "pago": nada a levar
+  assert.equal(lib.applyToInstallments(lista, ps[1], { ...ps[1], pago: 'Sim' }).changed, 0);
+  // lançamento comum (sem parcelaDe): nada a fazer
+  assert.equal(lib.applyToInstallments(lista, outra, { ...outra, valor: 12 }).changed, 0);
+});
+
+test('rendimento líquido: IR regressivo, IOF nos primeiros dias e cofre isento', () => {
+  assert.deepEqual([10, 180, 181, 360, 361, 720, 721].map(lib.aliquotaIR), [0.225, 0.225, 0.2, 0.2, 0.175, 0.175, 0.15]);
+  const a = lib.rendimentoLiquido(100, 200);
+  assert.equal(a.iof, 0);
+  assert.equal(a.ir.toFixed(2), '20.00');
+  assert.equal(a.liquido.toFixed(2), '80.00');
+  const b = lib.rendimentoLiquido(100, 10); // 10 dias: IOF de 66% e IR de 22,5% sobre o que sobra
+  assert.equal(b.iof.toFixed(2), '66.00');
+  assert.equal(b.ir.toFixed(2), '7.65');
+  assert.equal(lib.rendimentoLiquido(100, 30).iof, 0);
+  assert.deepEqual(lib.rendimentoLiquido(100, 10, true), { iof: 0, ir: 0, aliquota: 0, liquido: 100 });
+  assert.equal(lib.rendimentoLiquido(-5, 400).liquido, 0);
 });

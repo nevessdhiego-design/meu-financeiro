@@ -416,6 +416,8 @@ html:has(#splash){overflow:hidden;}
 .reserveConta{display:grid;gap:8px;margin:14px 0 4px;text-align:left;font-size:.88rem;}
 .reserveConta>div{display:flex;justify-content:space-between;gap:10px;padding-bottom:6px;border-bottom:1px solid var(--line);}
 .reserveConta span{color:var(--muted);}
+.reserveConta .liquido span{color:var(--text);font-weight:600;}
+.reserveConta .liquido b{font-weight:700;}
 
 /* ---- Cartão benefício (VR) e investimentos ---- */
 .hero.vr{background:linear-gradient(150deg,#13493a,#1f6f57);}

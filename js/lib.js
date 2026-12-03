@@ -651,6 +651,31 @@
     }));
   }
 
+  // Editou uma parcela: leva para as outras parcelas da mesma compra (parcelaDe) só o que mudou nela
+  // (nome sem o "k/n", categoria, valor, forma, conta, cartão). Data e "pago" ficam de cada parcela.
+  const PARCELA_CAMPOS = ['categoria', 'valor', 'forma', 'conta', 'cartao', 'manual'];
+  function applyToInstallments(transactions, antes, depois) {
+    if (!antes || !antes.parcelaDe) return { transactions, changed: 0, campos: [] };
+    const semK = (d) => String(d || '').replace(/\s*\d{1,2}\s*\/\s*\d{1,2}\s*$/, '').trim();
+    const campos = PARCELA_CAMPOS.filter((c) => antes[c] !== depois[c]);
+    const novoNome = semK(depois.descricao) !== semK(antes.descricao) ? semK(depois.descricao) : null;
+    if (novoNome) campos.push('descricao');
+    if (!campos.length) return { transactions, changed: 0, campos };
+    let changed = 0;
+    const list = transactions.map((t) => {
+      if (t.parcelaDe !== antes.parcelaDe || t.id === antes.id) return t;
+      const n = { ...t };
+      for (const c of campos) {
+        if (c === 'descricao') { const k = String(t.descricao || '').match(/\d{1,2}\s*\/\s*\d{1,2}\s*$/); n.descricao = k ? `${novoNome} ${k[0]}` : novoNome; }
+        else if (depois[c] === undefined) delete n[c];
+        else n[c] = depois[c];
+      }
+      changed++;
+      return n;
+    });
+    return { transactions: list, changed, campos };
+  }
+
   // ---- Visão do mês: conta x cartão, sem contar a mesma coisa duas vezes ----
   // noBeneficio / entradasBeneficio: o que foi pago ou recebido no cartão benefício (VR), que não passa pela conta.
   function monthSummary(transactions, month) {
@@ -914,6 +939,21 @@
     if (t.categoria === 'Investimentos') return cofres.find((c) => c.patrimonio && !c.emergencia) || cofres.find((c) => !c.emergencia) || emerg;
     return emerg;
   }
+  // Quanto sobra do rendimento se resgatar hoje (estimativa). Renda fixa com IR (CDB, Tesouro, caixinhas): IOF regressivo
+  // nos primeiros 29 dias e IR pela tabela regressiva (22,5% até 180 dias, 20% até 360, 17,5% até 720, 15% depois).
+  // Isento (LCI, LCA, poupança): nada sai. "dias" = desde a aplicação.
+  const IOF_TABELA = [96, 93, 90, 86, 83, 80, 76, 73, 70, 66, 63, 60, 56, 53, 50, 46, 43, 40, 36, 33, 30, 26, 23, 20, 16, 13, 10, 6, 3];
+  function aliquotaIR(dias) {
+    return dias <= 180 ? 0.225 : dias <= 360 ? 0.2 : dias <= 720 ? 0.175 : 0.15;
+  }
+  function rendimentoLiquido(rendimento, dias, isento = false) {
+    const g = Math.max(Number(rendimento) || 0, 0), d = Math.max(Math.floor(Number(dias) || 0), 0);
+    if (isento || !g) return { iof: 0, ir: 0, aliquota: 0, liquido: g };
+    const iof = d < 30 ? g * (IOF_TABELA[Math.max(d, 1) - 1] / 100) : 0;
+    const aliquota = aliquotaIR(d), ir = (g - iof) * aliquota;
+    return { iof, ir, aliquota, liquido: g - iof - ir };
+  }
+
   function cofresOverview(transactions, config, refISO, cdi = {}) {
     const cofres = cofresOf(config);
     return cofres.map((cofre) => ({
@@ -977,12 +1017,22 @@
         ? `${Math.round(share * 100)}% das saídas deste mês (${fmt(s.noCartao)}) estão no cartão, que só sai da conta quando a fatura é paga. Não há entradas lançadas: importe também o extrato da conta para ver o salário e o saldo de verdade.`
         : 'Este mês tem saídas e nenhuma entrada. Se você recebeu algo, importe o extrato da conta ou lance a entrada.' });
     }
-    const lump = inMonth.filter((t) => t.tipo === 'Saída' && t.categoria === 'Cartão' && /fatura/.test(normalizeText(t.descricao)));
+    // Pagamento da fatura lançado como gasto (na antiga categoria "Cartão" ou com "fatura" na descrição), fora do crédito.
+    const lump = inMonth.filter((t) => t.tipo === 'Saída' && t.forma !== 'Crédito' && !isNeutral(t)
+      && (t.categoria === 'Cartão' || /fatura/.test(normalizeText(t.descricao))));
     const lumpSum = lump.reduce((a, t) => a + (Number(t.valor) || 0), 0);
     const itemized = inMonth.filter((t) => t.tipo === 'Saída' && t.forma === 'Crédito' && t.categoria !== 'Cartão' && !isNeutral(t)).reduce((a, t) => a + (Number(t.valor) || 0), 0);
-    if (lump.length && itemized >= lumpSum * 0.5) {
+    const dupla = lump.length && itemized >= lumpSum * 0.5;
+    if (dupla) {
       out.push({ id: 'dupla-contagem', level: 'warn', fix: 'fatura-paga', fixIds: lump.map((t) => t.id),
         text: `O pagamento da fatura (${fmt(lumpSum)}) e as compras do cartão (${fmt(itemized)}) estão somados em dobro. Marcar o pagamento como "Fatura paga" faz contar só uma vez.` });
+    }
+    // A categoria "Cartão" saiu: confundia com "Fatura paga". O teto do crédito já soma tudo o que vai no crédito.
+    const jaAvisados = new Set(dupla ? lump.map((t) => t.id) : []);
+    const velhos = transactions.filter((t) => t.categoria === 'Cartão' && !jaAvisados.has(t.id));
+    if (velhos.length) {
+      out.push({ id: 'categoria-cartao', level: 'info', fix: 'categoria-cartao', fixIds: velhos.map((t) => t.id),
+        text: `${velhos.length} lançamento(s) ainda estão na categoria "Cartão", que saiu do app por confundir com "Fatura paga". Corrigir: pagamento de fatura vira "Fatura paga" (não conta em dobro) e compra no crédito ganha a categoria do que foi comprado.` });
     }
     const fixable = fixInstallmentDates(transactions);
     if (fixable.changed) {
@@ -1033,7 +1083,23 @@
     return { transactions: list, changed };
   }
 
+  // Tira os lançamentos da antiga categoria "Cartão": o que não foi no crédito é pagamento de fatura ("Fatura paga");
+  // o que foi no crédito é compra e ganha a categoria pela descrição (ou "Outros").
+  function fixCartaoCategory(transactions, ids, rules = null) {
+    const alvo = ids ? new Set(ids) : null;
+    let changed = 0;
+    const list = transactions.map((t) => {
+      if (t.categoria !== 'Cartão' || (alvo && !alvo.has(t.id))) return t;
+      changed++;
+      if (t.forma !== 'Crédito') return { ...t, categoria: 'Fatura paga' };
+      const g = guessCategory(t.descricao, t.tipo || 'Saída', '', rules);
+      return { ...t, categoria: g === 'Cartão' || isNeutral({ categoria: g }) ? 'Outros' : g };
+    });
+    return { transactions: list, changed };
+  }
+
   return {
+    fixCartaoCategory, applyToInstallments, aliquotaIR, rendimentoLiquido,
     fmt, pct, escapeHtml, pad2, todayISO, curMonth, shiftMonth, monthLabel, monthShort,
     normalizeText, normalizeImportText, parseImportNumber, parseImportDate,
     monthlyTotals, matchesSearch, daysBetween, backupStatus, dayLabel, groupByDay, categoryTotals,

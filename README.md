@@ -2,7 +2,7 @@
 
 Aplicativo web de **controle financeiro pessoal**: visão geral do mês, lançamentos de entradas e saídas, metas (reserva e patrimônio), planejamento por categoria e evolução dos últimos 6 meses. Funciona direto no navegador, sem conta e sem servidor: os dados ficam só no seu aparelho.
 
-**Experimente:** <https://nevessdhiego-design.github.io/meu-financeiro/?demo> (o `?demo` carrega dados de exemplo, todos fictícios).
+**Experimente:** <https://nevessdhiego-design.github.io/meu-financeiro/?demo> (o `?demo` carrega dados de exemplo, todos fictícios: conta com saldo, cartão com fechamento e limite, VR com 3 saldos e dois cofres).
 
 <p align="center">
   <img src="docs/telas/desktop.png" alt="Visão geral no computador, no tema escuro: menu lateral, saldo do mês, planejado, metas e cartão" width="100%">
@@ -27,8 +27,8 @@ Aplicativo web de **controle financeiro pessoal**: visão geral do mês, lançam
 - **Importar extrato do banco:** lê arquivos **OFX**, **CSV** e **PDF** com texto exportados pelo banco ou pelo cartão (conta corrente e fatura), tudo no próprio aparelho (o leitor de PDF, pdf.js, é baixado com verificação de integridade só quando se importa um PDF). Reconhece as colunas sozinho, sugere a categoria pela descrição, ignora o que já foi importado (não duplica ao reimportar) e mostra uma prévia com as opções "fatura de cartão" e "inverter entradas e saídas" antes de gravar. Pagamento de fatura, transferência entre contas próprias e resgate são tratados como movimentação neutra (não contam como gasto nem ganho), parcelas (`3/10`) são reconhecidas e projetadas nos meses seguintes, e o app avisa quando os números não fazem sentido (por exemplo, mês só com compras no cartão). A categoria é sugerida por palavras e passa a aprender: ao corrigir um lançamento, o app aplica a mesma categoria aos parecidos e às próximas importações. Há exemplos fictícios em [`docs/exemplos/`](docs/exemplos).
 - **Saldos separados:** conta, cartão de crédito, cartão benefício (VR com vários saldos, cada um separado) e investimentos, sem somar um no outro.
 - **Saldo de agora:** na conta, em cada saldo do VR e em cada cofre, o valor digitado vale a partir daquele momento; o app soma só o que for lançado depois.
-- **Cofres que crescem sozinhos:** vários cofrinhos (um é a reserva de emergência e outro pode ser o patrimônio, cada um com a sua meta); somam as saídas com categoria Reserva ou Investimentos ("cofrinho", "caixinha"…), que não contam como gasto, descontam os resgates e rende todo dia útil um percentual do CDI (padrão 130%), com as taxas diárias da série 12 do Banco Central (consulta só com datas; sem internet, usa a última taxa guardada ou uma taxa anual de reserva). Valor bruto, antes do IR.
-- **Compra parcelada:** ao lançar no crédito, dá para escolher em quantas vezes (até 24×); o app cria uma parcela por fatura, e a mesma parcela vinda depois na fatura importada não duplica. As parcelas do celular informadas em Planejar descontam sozinhas a cada mês.
+- **Cofres que crescem sozinhos:** vários cofrinhos (um é a reserva de emergência e outro pode ser o patrimônio, cada um com a sua meta); somam as saídas com categoria Reserva ou Investimentos ("cofrinho", "caixinha"…), que não contam como gasto, descontam os resgates e rende todo dia útil um percentual do CDI (padrão 130%), com as taxas diárias da série 12 do Banco Central (consulta só com datas; sem internet, usa a última taxa guardada ou uma taxa anual de reserva). Ao abrir um cofre, o app estima o **valor líquido** se resgatar hoje (IR pela tabela regressiva e IOF nos primeiros 30 dias); cofres em LCI, LCA ou poupança podem ser marcados como isentos.
+- **Compra parcelada:** ao lançar no crédito, dá para escolher em quantas vezes (até 24×); o app cria uma parcela por fatura, e a mesma parcela vinda depois na fatura importada não duplica. Editar uma parcela (nome, categoria, valor, cartão) oferece levar a mudança para as outras. As parcelas do celular informadas em Planejar descontam sozinhas a cada mês.
 - **Várias contas e cartões:** cada conta e cada cartão tem nome e o seu próprio saldo (nunca somados); o lançamento e a importação escolhem o destino, e Lançamentos filtra por conta ou cartão. Há ainda uma tela para classificar o que está em "Outros" agrupando por estabelecimento (a categoria escolhida vale para os parecidos e para as próximas importações).
 - **Conta, cartão e resultado separados:** o Início mostra o **saldo da conta** (saldo informado + o que entrou e saiu depois), a **fatura aberta do cartão** (com fechamento, vencimento, última fatura e limite livre) e o **resultado do mês**, sem somar um no outro. Compra no crédito não mexe na conta; pagar a fatura mexe (e não conta como gasto de novo). O limite em uso inclui as parcelas que ainda vão vir (compra parcelada ocupa o limite pelo valor todo), e parcelas que vêm com a data da compra original são levadas para a data da fatura. Cada compra no crédito pertence a uma **fatura** (etiqueta do mês do vencimento, gravada ao importar a fatura; reimportar a mesma fatura atualiza os lançamentos que já existem), com "Já paguei" para as vencidas. Em Lançamentos há o filtro **Tudo | Conta | Cartão | Não contam** com totais próprios; o plano ("planejado") fica só em Planejar.
 - **Sincronização entre aparelhos (opcional):** notebook e celular iguais, com os dados criptografados no próprio aparelho (AES-GCM, chave derivada de uma senha que nunca sai dele) e guardados em um projeto Supabase próprio. A mesclagem usa o lançamento mais recente e registra os apagados. Passo a passo em [`docs/sincronizacao.md`](docs/sincronizacao.md).
@@ -52,7 +52,7 @@ Os dados do app instalado ficam separados dos do Safari, então **faça o backup
 | Armazenamento | `localStorage` do navegador |
 | Planilhas | [SheetJS](https://sheetjs.com/) por CDN, com verificação de integridade (SRI) |
 | API opcional | Python, FastAPI e SQLite, em `backend/` (veja o [README do backend](backend/README.md)) |
-| Testes | `node --test` na lógica (73 testes) e `pytest` na API (13 testes), ambos na CI do GitHub |
+| Testes | `node --test` na lógica (76 testes), `pytest` na API (26 testes) e testes de tela com Playwright (5 testes), todos na CI do GitHub |
 
 Decisões que valem destacar:
 
@@ -78,6 +78,16 @@ Testes da lógica (precisa do Node 20 ou superior):
 node --test "tests/*.test.js"
 ```
 
+Testes de tela (Playwright; abrem o app com `?demo` e sem internet):
+
+```powershell
+pip install -r tests/ui/requirements.txt
+python -m playwright install chromium
+pytest tests/ui
+```
+
+Sem baixar o Chromium do Playwright, dá para usar o navegador instalado: `$env:PW_CHANNEL = "msedge"` (ou `chrome`) antes do `pytest`.
+
 API e testes da API:
 
 ```powershell
@@ -97,13 +107,14 @@ A documentação interativa da API fica em `http://127.0.0.1:8000/docs`.
 - A API ainda **não tem autenticação**; por isso não está conectada ao app nem publicada (detalhes no README do backend).
 - A importação de planilha `.xlsx` espera colunas de data, descrição, valor, tipo, categoria e forma de pagamento; o app mostra uma prévia e só grava depois de você confirmar.
 - Cada banco exporta de um jeito. O leitor de CSV cobre os formatos mais comuns (separador `;` ou `,`, valores com vírgula ou ponto, colunas de crédito e débito, fatura de cartão), mas um layout fora do padrão pode não ser reconhecido; a prévia mostra isso antes de gravar. A categoria é só uma sugestão por palavras-chave e pode ser corrigida em cada lançamento. O PDF é lido pelo texto, sem OCR (não funciona com foto ou PDF escaneado), e como cada banco diagrama o PDF de um jeito, a leitura é por heurística: a prévia pede conferência e, quando o PDF não indica entrada ou saída, o app avisa quantos itens foram deduzidos pelas palavras. Não há conexão automática com bancos (Open Finance).
-- Não há testes automatizados da interface (só da lógica em `js/lib.js` e da API); a conferência da tela é manual.
+- Os testes de tela cobrem os fluxos principais (exemplo, compra parcelada, cofre); o resto da interface ainda é conferido à mão.
+- O valor líquido do cofre é uma estimativa: o IR é contado desde a data do valor informado, e o rendimento anterior a ela já está no valor.
 
 ## Próximos passos
 
 - Autenticação na API própria (a sincronização atual usa o Supabase com dados criptografados no aparelho).
 - Orçamento por categoria editável, lançamentos recorrentes e regras de categoria personalizadas para a importação.
-- Testes automatizados da interface.
+- Mais testes de tela (importação de extrato, sincronização).
 
 ## Licença
 
