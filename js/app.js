@@ -141,6 +141,7 @@ controlMes.addEventListener('click', ()=>{ try{ controlMes.showPicker && control
 function setTipo(value){
   tipo.value = value;
   segTipo.querySelectorAll('button').forEach(b=>b.classList.toggle('on', b.dataset.v===value));
+  if(typeof fillCofreSelect==='function' && typeof rowCofre!=='undefined') fillCofreSelect(rowCofre.hidden ? '' : cofreSel.value);
 }
 const DEFAULT_CAT = {'Saída':'Alimentação', 'Entrada':'Salário'};
 segTipo.querySelectorAll('button').forEach(b=>b.addEventListener('click', ()=>{
@@ -289,15 +290,16 @@ function showReservaModal(id){
   const all = cofresAgora();
   const R = all.find(x=>x.cofre.id===id) || all[0];
   cofreAberto = R.cofre.id;
-  const emerg = Boolean(R.cofre.emergencia) && config.metaReserva>0;
+  const alvo = R.cofre.emergencia ? config.metaReserva : R.cofre.patrimonio ? config.metaPatrim : 0;
+  const emerg = alvo>0;
   reservaTitle.textContent = R.cofre.nome;
   reservaModalValue.textContent = fmt(R.valor);
   reservaModalMeta.hidden = !emerg; reservaModalBar.parentElement.hidden = !emerg; reservaModalExtra.hidden = !emerg;
   if(emerg){
-    const falta = Math.max(config.metaReserva-R.valor,0);
-    const rawPct = R.valor/config.metaReserva;
+    const falta = Math.max(alvo-R.valor,0);
+    const rawPct = R.valor/alvo;
     const meses = config.investAlvo>0 ? Math.ceil(falta/config.investAlvo) : null;
-    reservaModalMeta.textContent = `de ${fmt(config.metaReserva)} · ${pct(Math.min(rawPct,1))} da meta`;
+    reservaModalMeta.textContent = `de ${fmt(alvo)} · ${pct(Math.min(rawPct,1))} da meta`;
     reservaModalBar.style.width = `${Math.min(rawPct,1)*100}%`;
     reservaModalBar.classList.toggle('achieved',rawPct>=1);
     reservaModalExtra.textContent = falta>0
@@ -325,6 +327,9 @@ btnUpdateReserva.addEventListener('click', ()=>{
 });
 
 // ---- Cofres (Planejar) ----
+const papelOf = c => c.emergencia ? 'emergencia' : c.patrimonio ? 'patrimonio' : '';
+// O valor do cofre é o de AGORA: mudar o valor (ou tocar em "Valor de agora") faz o app somar só o que for lançado depois.
+const agoraCofre = () => ({data: todayISO(), em: Date.now()});
 function renderCofresSettings(){
   const cofres = cofresOf(config);
   cofresList.innerHTML = cofres.map(c=>{
@@ -332,31 +337,42 @@ function renderCofresSettings(){
     return `<div class="group">`
       + `<label class="row"><span>Nome</span><input type="text" data-cofre="${id}" data-f="nome" value="${escapeHtml(c.nome)}" autocomplete="off"></label>`
       + `<label class="row"><span>Valor</span><i class="unit">R$</i><input type="number" step="any" inputmode="decimal" data-cofre="${id}" data-f="valor" value="${c.valor||''}"></label>`
-      + `<label class="row"><span>Data deste valor</span><input type="date" data-cofre="${id}" data-f="data" value="${escapeHtml(c.data||'')}"></label>`
       + `<label class="row"><span>Rende (% do CDI)</span><i class="unit">%</i><input type="number" step="any" inputmode="decimal" data-cofre="${id}" data-f="cdi" value="${c.cdi||''}"></label>`
-      + `<label class="row"><span>É a reserva de emergência</span><input type="radio" name="cofreEmerg" data-cofre="${id}" data-f="emergencia" ${c.emergencia?'checked':''}></label>`
+      + `<label class="row"><span>Para que serve</span><select data-cofre="${id}" data-f="papel">`
+        + [['emergencia','Reserva de emergência'],['patrimonio','Patrimônio'],['','Outro']].map(([v,l])=>`<option value="${v}" ${papelOf(c)===v?'selected':''}>${l}</option>`).join('')
+        + `</select></label>`
+      + `<div class="row cofreDesde"><span>Soma o que você lançar depois de ${c.data ? dd2(c.data) : 'hoje'}${c.em ? ' às '+new Date(c.em).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}) : ''}</span><button type="button" class="linkBtn" data-agora="${id}">Valor de agora</button></div>`
       + (cofres.length>1 ? `<button type="button" class="row action danger" data-delcofre="${id}"><span>Remover ${escapeHtml(c.nome)}</span></button>` : '')
       + '</div>';
   }).join('');
 }
 cofresList.addEventListener('change', e=>{
-  const inp = e.target.closest('input[data-cofre]'); if(!inp) return;
+  const inp = e.target.closest('[data-cofre][data-f]'); if(!inp) return;
   const f = inp.dataset.f, id = inp.dataset.cofre;
   let cofres = cofresOf(config);
-  if(f==='emergencia') cofres = cofres.map(c=>({...c, emergencia: c.id===id}));
-  else{
+  if(f==='papel'){
+    const papel = inp.value;
+    cofres = cofres.map(c=>c.id===id ? {...c, emergencia: papel==='emergencia', patrimonio: papel==='patrimonio'}
+      : {...c, emergencia: papel==='emergencia' ? false : c.emergencia, patrimonio: papel==='patrimonio' ? false : c.patrimonio});
+    if(!cofres.some(c=>c.emergencia)){ const i = cofres.findIndex(c=>c.id!==id); if(i>=0) cofres[i] = {...cofres[i], emergencia:true, patrimonio:false}; }
+  }else{
     let v = inp.value;
     if(f==='nome'){ v = v.trim(); if(!v){ renderCofresSettings(); return; } }
-    else if(f==='data') v = v || todayISO();
     else v = parseFloat(v)||0;
-    // valor ou data mudou: guarda o momento; o que for lançado depois, mesmo hoje, soma
-    const extra = (f==='valor' || f==='data') ? {em: Date.now()} : {};
+    const extra = f==='valor' ? agoraCofre() : {};
     cofres = cofres.map(c=>c.id===id ? {...c, [f]:v, ...extra} : c);
   }
   config = {...config, cofres};
-  saveLocalState(); render(); refreshCdi();
+  saveLocalState(); renderCofresSettings(); render();
+  if(f==='valor') showToast('Valor guardado ✓ · daqui pra frente soma o que você lançar');
 });
 cofresList.addEventListener('click', e=>{
+  const ag = e.target.closest('button[data-agora]');
+  if(ag){
+    config = {...config, cofres: cofresOf(config).map(c=>c.id===ag.dataset.agora ? {...c, ...agoraCofre()} : c)};
+    saveLocalState(); renderCofresSettings(); render();
+    showToast('Pronto ✓ · o valor informado é o de agora; só o que você lançar depois soma'); return;
+  }
   const b = e.target.closest('button[data-delcofre]'); if(!b) return;
   const c = cofresOf(config).find(x=>x.id===b.dataset.delcofre); if(!c) return;
   if(!window.confirm(`Remover o cofre "${c.nome}"? Os lançamentos dele passam para a reserva de emergência.`)) return;
@@ -367,7 +383,8 @@ cofresList.addEventListener('click', e=>{
 });
 btnAddCofre.addEventListener('click', ()=>{
   const cofres = cofresOf(config);
-  const novo = {id:'cf_'+Math.random().toString(36).slice(2,8), nome:`Cofre ${cofres.length+1}`, valor:0, data:todayISO(), em:Date.now(), cdi:130, emergencia:false};
+  const temPatrim = cofres.some(c=>c.patrimonio);
+  const novo = {id:'cf_'+Math.random().toString(36).slice(2,8), nome: temPatrim ? `Cofre ${cofres.length+1}` : 'Patrimônio', valor:0, ...agoraCofre(), cdi:130, emergencia:false, patrimonio:!temPatrim};
   config = {...config, cofres:[...cofres, novo]};
   saveLocalState(); renderCofresSettings(); render();
   showToast('Cofre adicionado ✓ · dê um nome e informe o valor');
@@ -441,7 +458,7 @@ function fillCfgForm(){
   cfgFaculdade.value=config.faculdade; cfgCelular.value=config.celular; cfgParcelasRestantes.value=config.parcelasRestantes;
   cfgCartao.value=config.cartao; cfgLazer.value=config.lazer; cfgInvestAlvo.value=config.investAlvo;
   cfgMetaReserva.value=config.metaReserva; cfgMetaPatrim.value=config.metaPatrim;
-  cfgPatrimAtual.value=config.patrimAtual; cfgCdiAnual.value=config.cdiAnual||'';
+  cfgCdiAnual.value=config.cdiAnual||'';
   renderContasSettings(); renderCofresSettings();
 }
 btnSaveCfg.addEventListener('click', ()=>{
@@ -450,7 +467,7 @@ btnSaveCfg.addEventListener('click', ()=>{
   config = {
     ...config, salario:n(cfgSalario), dias:n(cfgDias), vr:n(cfgVr), vt:n(cfgVt), faculdade:n(cfgFaculdade), celular:n(cfgCelular),
     parcelasRestantes:n(cfgParcelasRestantes), cartao:n(cfgCartao), lazer:n(cfgLazer), investAlvo:n(cfgInvestAlvo),
-    metaReserva:n(cfgMetaReserva), metaPatrim:n(cfgMetaPatrim), patrimAtual:n(cfgPatrimAtual), cdiAnual:n(cfgCdiAnual)||13.65
+    metaReserva:n(cfgMetaReserva), metaPatrim:n(cfgMetaPatrim), cdiAnual:n(cfgCdiAnual)||13.65
   };
   saveLocalState(); render();
   showToast('Alterações salvas ✓');
@@ -517,7 +534,8 @@ function renderGeral(){
   const rendeu = sum(cofres, c=>c.rendimento);
   iSub.textContent = rendeu>=0.01 ? `rendeu ${fmt(rendeu)}` : '';
   iList.innerHTML = cofres.map(c=>{
-    const meta = c.cofre.emergencia && config.metaReserva>0 ? Math.min(c.valor/config.metaReserva,1) : null;
+    const alvo = c.cofre.emergencia ? config.metaReserva : c.cofre.patrimonio ? config.metaPatrim : 0;
+    const meta = alvo>0 ? Math.min(c.valor/alvo,1) : null;
     return `<button type="button" data-cofre="${escapeHtml(c.cofre.id)}"><small>${escapeHtml(c.cofre.nome)}</small><b class="money">${fmt(c.valor)}</b>`
       + (meta!==null ? `<i class="miniBar"><i style="width:${(meta*100).toFixed(1)}%"></i></i><small>${pct(meta)} da meta</small>` : '') + '</button>';
   }).join('');
@@ -1242,7 +1260,7 @@ btnIosHintClose.addEventListener('click', ()=>{
 // ---- Render geral ----
 
 // ---- Sincronização entre aparelhos (criptografada; veja docs/sincronizacao.md) ----
-const APP_VERSION = 'v25'; // igual ao cache do sw.js
+const APP_VERSION = 'v26'; // igual ao cache do sw.js
 const SYNC_KEY = 'meu-financeiro-sync';
 let syncCfg = null, syncTimer = null, syncBusy = false, syncMsg = {text:'', err:false};
 function loadSyncCfg(){ try{ syncCfg = JSON.parse(localStorage.getItem(SYNC_KEY)||'null'); }catch(e){ syncCfg = null; } }

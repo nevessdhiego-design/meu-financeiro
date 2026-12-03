@@ -598,3 +598,21 @@ test('cofres: reserva antiga vira o cofre de emergência; cada cofre soma o que 
   // sem nenhum marcado como emergência, o primeiro vira
   assert.equal(lib.cofresOf({ cofres: [{ id: 'a', nome: 'A' }, { id: 'b', nome: 'B' }] })[0].emergencia, true);
 });
+
+test('cofres: Investimentos sem cofre escolhido vai para o cofre do patrimônio; valor de agora ignora o que já foi lançado', () => {
+  const marco = Date.UTC(2026, 11, 3, 15);
+  const cofres = [
+    { id: 'e', nome: 'Reserva de emergência', valor: 1000, data: '2026-12-03', em: marco, cdi: 130, emergencia: true },
+    { id: 'x', nome: 'Viagem', valor: 0, data: '2026-12-03', em: marco, cdi: 100 },
+    { id: 'p', nome: 'Patrimônio', valor: 5000, data: '2026-12-03', em: marco, cdi: 100, patrimonio: true },
+  ];
+  assert.equal(lib.cofreOf({ categoria: 'Investimentos' }, cofres).id, 'p');
+  assert.equal(lib.cofreOf({ categoria: 'Reserva' }, cofres).id, 'e');
+  const t = [
+    { id: `tx_${marco - 5000}_a`, data: '2026-12-03', valor: 700, tipo: 'Saída', categoria: 'Investimentos', forma: 'Pix' }, // já estava no valor
+    { id: `tx_${marco - 9000}_b`, data: '2026-11-20', valor: 900, tipo: 'Saída', categoria: 'Investimentos', forma: 'Pix' }, // antigo
+    { id: `tx_${marco + 5000}_c`, data: '2026-12-03', valor: 200, tipo: 'Saída', categoria: 'Investimentos', forma: 'Pix' }, // novo
+  ];
+  const p = lib.cofresOverview(t, { cofres }, '2026-12-03', { '2026-12-03': 0 })[2];
+  assert.deepEqual([p.valor, p.antes], [5200, 2]);
+});

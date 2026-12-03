@@ -880,13 +880,13 @@
     if (list.length) return list.some((c) => c.emergencia) ? list : list.map((c, i) => (i === 0 ? { ...c, emergencia: true } : c));
     return [{ id: 'cofre1', nome: 'Reserva de emergência', valor: Number(config.reservaAtual) || 0, data: config.reservaData || '', em: Number(config.reservaEm) || 0, cdi: Number(config.reservaCdi) || 130, emergencia: true }];
   }
-  // Para qual cofre vai o lançamento: o escolhido; senão Investimentos vai para o primeiro cofre que não é a reserva de emergência,
-  // e Reserva ou Resgate vão para a reserva de emergência.
+  // Para qual cofre vai o lançamento: o escolhido; senão Investimentos vai para o cofre do patrimônio (ou o primeiro que não é
+  // a reserva de emergência), e Reserva ou Resgate vão para a reserva de emergência.
   function cofreOf(t, cofres) {
     const escolhido = cofres.find((c) => c.id === t.cofre);
     if (escolhido) return escolhido;
     const emerg = cofres.find((c) => c.emergencia) || cofres[0];
-    if (t.categoria === 'Investimentos') return cofres.find((c) => !c.emergencia) || emerg;
+    if (t.categoria === 'Investimentos') return cofres.find((c) => c.patrimonio && !c.emergencia) || cofres.find((c) => !c.emergencia) || emerg;
     return emerg;
   }
   function cofresOverview(transactions, config, refISO, cdi = {}) {

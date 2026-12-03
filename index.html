@@ -242,7 +242,7 @@ if(document.readyState==='complete')ready();else window.addEventListener('load',
       </div>
 
       <h4 class="groupTitle groupMain">Cofres</h4>
-      <p class="note">Cada cofrinho com o valor de agora e quanto rende. Saída com categoria Reserva ou Investimentos entra no cofre escolhido; entrada com Resgate sai dele.</p>
+      <p class="note">Coloque o valor que cada cofrinho tem agora: daqui pra frente o app soma o que você lançar (saída com Reserva ou Investimentos) e tira os resgates.</p>
       <div id="cofresList"></div>
       <div class="addRow"><button type="button" class="btn soft" id="btnAddCofre">+ Cofre</button></div>
 
@@ -278,8 +278,7 @@ if(document.readyState==='complete')ready();else window.addEventListener('load',
       <div class="group">
         <label class="row"><span>Meta da reserva de emergência</span><i class="unit">R$</i><input type="number" id="cfgMetaReserva" inputmode="decimal" step="any"></label>
         <label class="row"><span>CDI anual sem internet</span><i class="unit">%</i><input type="number" id="cfgCdiAnual" inputmode="decimal" step="any"></label>
-        <label class="row"><span>Meta de patrimônio</span><i class="unit">R$</i><input type="number" id="cfgMetaPatrim" inputmode="decimal" step="any"></label>
-        <label class="row"><span>Patrimônio: valor atual</span><i class="unit">R$</i><input type="number" id="cfgPatrimAtual" inputmode="decimal" step="any"></label>
+        <label class="row"><span>Meta do patrimônio</span><i class="unit">R$</i><input type="number" id="cfgMetaPatrim" inputmode="decimal" step="any"></label>
       </div>
 
       <button type="button" class="btn primary saveCfg" id="btnSaveCfg">Salvar alterações</button>
