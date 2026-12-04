@@ -866,7 +866,7 @@ const META_CATS = ['Moradia','Alimentação','Transporte','Saúde','Compras','La
 function renderBudgetChart(){
   const targets = {Faculdade:config.faculdade, Celular:config.celular, Cartão:config.cartao, Investimentos:config.investAlvo, ...(config.metas||{})};
   const spent = {};
-  const monthOut = transactions.filter(t=>t.tipo==='Saída'&&!isNeutral(t)&&(t.data||'').startsWith(selectedMonth));
+  const monthOut = transactions.filter(t=>t.tipo==='Saída'&&!isNeutral(t)&&t.forma!=='Benefício'&&(t.data||'').startsWith(selectedMonth)); // gasto no VR não come as metas
   monthOut.forEach(t=>{ const c = t.categoria||'Outros'; spent[c] = (spent[c]||0) + (Number(t.valor)||0); });
   spent['Cartão'] = sum(monthOut, t=>t.forma==='Crédito' ? (Number(t.valor)||0) : 0); // o teto do cartão vale para tudo que foi no crédito
   // Meta de investimento: tudo que foi para QUALQUER cofre no mês (Reserva ou Investimentos), menos os resgates.
@@ -1470,7 +1470,7 @@ btnIosHintClose.addEventListener('click', ()=>{
 // ---- Render geral ----
 
 // ---- Sincronização entre aparelhos (criptografada; veja docs/sincronizacao.md) ----
-const APP_VERSION = 'v34'; // igual ao cache do sw.js
+const APP_VERSION = 'v35'; // igual ao cache do sw.js
 const SYNC_KEY = 'meu-financeiro-sync';
 let syncCfg = null, syncTimer = null, syncBusy = false, syncMsg = {text:'', err:false};
 function loadSyncCfg(){ try{ syncCfg = JSON.parse(localStorage.getItem(SYNC_KEY)||'null'); }catch(e){ syncCfg = null; } }

@@ -687,8 +687,10 @@
       if (!credito && !beneficio) r.emConta += entrada ? v : -v; // dinheiro que de fato entrou ou saiu da conta
       if (t.categoria === 'Fatura paga' && !entrada && t.pago !== 'Não') r.faturasPagas += v;
       if (isNeutral(t)) continue;
-      if (entrada) { r.entradas += v; if (beneficio) r.entradasBeneficio += v; }
-      else { r.saidas += v; if (credito) r.noCartao += v; if (beneficio) r.noBeneficio += v; if ((t.categoria || 'Outros') === 'Outros') r.outros += v; }
+      // VR/VT: sai só do saldo do benefício; não entra em entradas nem em saídas (não muda quanto sobrou)
+      if (beneficio) { if (entrada) r.entradasBeneficio += v; else r.noBeneficio += v; continue; }
+      if (entrada) r.entradas += v;
+      else { r.saidas += v; if (credito) r.noCartao += v; if ((t.categoria || 'Outros') === 'Outros') r.outros += v; }
     }
     r.resultado = r.entradas - r.saidas;
     return r;

@@ -597,7 +597,7 @@ test('VR: três saldos separados; gasto no benefício não sai da conta', () => 
   assert.deepEqual(vr.saldos.map((w) => w.saldo), [555, 280, 100]);
   assert.equal(lib.accountsOverview(t, config, '2026-12-02')[0].saldo, 920); // só o Pix
   const s = lib.monthSummary(t, '2026-12');
-  assert.deepEqual([s.saidas, s.noBeneficio, s.emConta], [245, 165, -80]);
+  assert.deepEqual([s.saidas, s.noBeneficio, s.emConta], [80, 165, -80]); // gasto no VR não conta nas saídas
   assert.equal(lib.entityLabel(config.contas[2]), 'VR · Refeição');
   // sem VR cadastrado, "Benefício" continua na conta (como antes)
   assert.equal(lib.accountsOverview(t, { contas: config.contas.slice(0, 2) }, '2026-12-02')[0].saldo, 1000 - 245);
