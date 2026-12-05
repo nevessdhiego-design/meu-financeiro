@@ -52,8 +52,8 @@ function ensureReserva(){
   if(!config.reservaData) config = {...config, reservaData: todayISO()};
   if(!(Number(config.reservaCdi)>0)) config = {...config, reservaCdi: 130};
   const cofres = cofresOf(config);
-  if(!Array.isArray(config.cofres) || !config.cofres.length || cofres.some(c=>!c.data))
-    config = {...config, cofres: cofres.map(c=>({...c, data: c.data || todayISO(), cdi: Number(c.cdi)>0 ? c.cdi : 130}))};
+  if(!Array.isArray(config.cofres) || !config.cofres.length || cofres.some(c=>!c.data || c.iof===undefined))
+    config = {...config, cofres: cofres.map(c=>({...c, data: c.data || todayISO(), cdi: Number(c.cdi)>0 ? c.cdi : 130, iof: c.iof===true}))};
 }
 
 function loadLocalState(){
@@ -376,7 +376,7 @@ function showReservaModal(id){
   }
   const d = R.from.slice(8,10)+'/'+R.from.slice(5,7)+'/'+R.from.slice(0,4);
   // Estimativa do líquido: IR (e IOF nos primeiros dias) só sobre o que rendeu desde o valor informado.
-  const L = rendimentoLiquido(R.rendimento, daysBetween(R.from, todayISO()), R.cofre.isento);
+  const L = rendimentoLiquido(R.rendimento, daysBetween(R.from, todayISO()), R.cofre.isento, R.cofre.iof===true);
   const imposto = L.iof + L.ir;
   reservaModalConta.innerHTML = `<div><span>Valor em ${d}</span><b class="money">${fmt(R.base)}</b></div>`
     + `<div><span>Guardado depois</span><b class="money pos">+ ${fmt(R.aportes)}</b></div>`
@@ -436,6 +436,7 @@ function renderCofresSettings(){
       + `<div class="row duo"><span>${temMeta ? 'Meta' : 'Imposto'}</span>`
         + (temMeta ? `<i class="unit">R$</i><input type="number" step="any" inputmode="decimal" data-cofre="${id}" data-f="meta" value="${(c.emergencia ? config.metaReserva : config.metaPatrim)||''}" aria-label="Meta">` : '')
         + `<select data-cofre="${id}" data-f="isento" aria-label="Imposto de renda"><option value="" ${c.isento?'':'selected'}>Com IR</option><option value="1" ${c.isento?'selected':''}>Isento</option></select></div>`
+      + `<div class="row duo"><span>IOF (30 dias)</span><select data-cofre="${id}" data-f="iof" aria-label="Cobrança de IOF"><option value="0" ${c.iof===true?'':'selected'}>Sem IOF · Mercado Pago</option><option value="1" ${c.iof===true?'selected':''}>Com IOF</option></select></div>`
       + `<div class="row cofreDesde"><span>${somandoDesde(c.data, c.em)}</span><button type="button" class="linkBtn" data-agora="${id}">Valor de agora</button>`
       + (cofres.length>1 ? `<button type="button" class="linkBtn danger" data-delcofre="${id}" aria-label="Remover ${escapeHtml(c.nome)}">Remover</button>` : '')
       + '</div></div>';
@@ -458,7 +459,7 @@ cofresList.addEventListener('change', e=>{
   }else{
     let v = inp.value;
     if(f==='nome'){ v = v.trim(); if(!v){ renderCofresSettings(); return; } }
-    else if(f==='isento') v = v==='1';
+    else if(f==='isento' || f==='iof') v = v==='1';
     else v = parseFloat(v)||0;
     const extra = f==='valor' ? agoraCofre() : {};
     cofres = cofres.map(c=>c.id===id ? {...c, [f]:v, ...extra} : c);
@@ -644,10 +645,10 @@ function renderGeral(){
   const cards = cardsOverview(transactions, config, hoje);
   const card = cards[0];
   const varios = cards.length>1;
-  kLabel.textContent = varios ? `Cartão · ${card.entity.nome}` : 'Cartão';
-  kAberta.textContent = fmt(card.aberta.total);
+  kLabel.textContent = varios ? `Fatura atual · ${card.entity.nome}` : 'Fatura atual';
+  kAberta.textContent = fmt(card.aberta.faltam);
   // fechamento e vencimento na linha do título: um bloco a menos dentro do cartão
-  kSub.textContent = card.configurado ? `fecha ${dd(card.aberta.end)}${card.aberta.due ? ' · vence '+dd(card.aberta.due) : ''}` : 'compras do mês';
+  kSub.textContent = card.configurado ? `ciclo aberto · fecha ${dd(card.aberta.end)}${card.aberta.due ? ' · vence '+dd(card.aberta.due) : ''}` : 'compras do mês';
   kPill.textContent = card.configurado ? '' : 'Informe fechamento e vencimento em Planejar';
   kBarWrap.hidden = !(card.limite>0);
   if(card.limite>0){ const r = card.usado/card.limite; kBar.style.width = Math.min(Math.max(r,0),1)*100+'%'; kBar.className = r>=1 ? 'over' : r>=.8 ? 'warn' : ''; }
@@ -656,7 +657,7 @@ function renderGeral(){
   kFechada.textContent = pend.length ? fmt(sum(pend, p=>p.i.faltam)) : 'nada a pagar';
   kList.innerHTML = pend.map(({c,i})=>
     `<div class="kRow"><span>${varios ? escapeHtml(c.entity.nome)+' · ' : ''}${i.due ? 'Vence '+dd(i.due) : 'Fatura de '+i.key.slice(5,7)+'/'+i.key.slice(0,4)}${i.status==='vencida'?' · vencida':''}${i.pago>0?' · pago '+fmt(i.pago):''}</span><b class="money">${fmt(i.faltam)}</b><button type="button" data-paga="${escapeHtml(c.entity.id+'|'+i.key)}">Já paguei</button></div>`).join('')
-    + cards.slice(1).map(c=>`<div class="kRow"><span>${escapeHtml(c.entity.nome)} · aberta${c.aberta.due ? ' · vence '+dd(c.aberta.due) : ''}${c.limite>0 ? ' · livre '+fmt(Math.max(c.livre,0)) : ''}</span><b class="money">${fmt(c.aberta.total)}</b></div>`).join('');
+    + cards.slice(1).map(c=>`<div class="kRow"><span>${escapeHtml(c.entity.nome)} · aberta${c.aberta.due ? ' · vence '+dd(c.aberta.due) : ''}${c.limite>0 ? ' · livre '+fmt(Math.max(c.livre,0)) : ''}</span><b class="money">${fmt(c.aberta.faltam)}</b></div>`).join('');
   kLivre.textContent = card.limite>0 ? fmt(Math.max(card.livre,0)) : '—';
   kNote.textContent = '';
 
@@ -1470,7 +1471,7 @@ btnIosHintClose.addEventListener('click', ()=>{
 // ---- Render geral ----
 
 // ---- Sincronização entre aparelhos (criptografada; veja docs/sincronizacao.md) ----
-const APP_VERSION = 'v35'; // igual ao cache do sw.js
+const APP_VERSION = 'v36'; // igual ao cache do sw.js
 const SYNC_KEY = 'meu-financeiro-sync';
 let syncCfg = null, syncTimer = null, syncBusy = false, syncMsg = {text:'', err:false};
 function loadSyncCfg(){ try{ syncCfg = JSON.parse(localStorage.getItem(SYNC_KEY)||'null'); }catch(e){ syncCfg = null; } }

@@ -389,10 +389,16 @@ test('cardSummary: fatura aberta, fatura vencida com o que falta pagar e limite 
   const c = lib.cardSummary(t, { cartaoFecha: 5, cartaoVence: 12, cartaoLimite: 2000 }, '2026-11-15');
   assert.equal(c.configurado, true);
   assert.equal(c.aberta.total, 260);
+  assert.equal(c.aberta.faltam, 260);
   assert.equal(c.aberta.end, '2026-12-05');
   assert.equal(c.pendentes.length, 1);
   assert.deepEqual([c.pendentes[0].total, c.pendentes[0].pago, c.pendentes[0].faltam, c.pendentes[0].due, c.pendentes[0].status], [600, 400, 200, '2026-11-12', 'vencida']);
   assert.deepEqual([c.usado, c.livre], [460, 1540]);
+  const antecipado = lib.cardSummary([
+    { data: '2026-11-08', valor: 250, tipo: 'Saída', forma: 'Crédito', categoria: 'Compras' },
+    { data: '2026-11-20', valor: 200, tipo: 'Saída', forma: 'Pix', categoria: 'Fatura paga' },
+  ], { cartaoFecha: 5, cartaoVence: 12, cartaoLimite: 1000 }, '2026-11-25');
+  assert.deepEqual([antecipado.aberta.total, antecipado.aberta.faltam, antecipado.usado], [250, 50, 50]);
   const sem = lib.cardSummary(t, {}, '2026-11-15'); // sem fechamento: uma fatura por mês do calendário
   assert.equal(sem.configurado, false);
   assert.equal(sem.aberta.total, 260);
@@ -693,6 +699,8 @@ test('rendimento líquido: IR regressivo, IOF nos primeiros dias e cofre isento'
   assert.equal(b.iof.toFixed(2), '66.00');
   assert.equal(b.ir.toFixed(2), '7.65');
   assert.equal(lib.rendimentoLiquido(100, 30).iof, 0);
+  const mercadoPago = lib.rendimentoLiquido(100, 10, false, false);
+  assert.deepEqual([mercadoPago.iof, mercadoPago.ir.toFixed(2), mercadoPago.liquido.toFixed(2)], [0, '22.50', '77.50']);
   assert.deepEqual(lib.rendimentoLiquido(100, 10, true), { iof: 0, ir: 0, aliquota: 0, liquido: 100 });
   assert.equal(lib.rendimentoLiquido(-5, 400).liquido, 0);
 });

@@ -805,7 +805,7 @@
     const aberta = invoices.find((i) => i.status === 'aberta') || invoices.find((i) => i.key === refKey);
     const pendentes = invoices.filter((i) => (i.status === 'fechada' || i.status === 'vencida') && i.faltam > 0.005);
     const parcelas = installmentSchedule(transactions, shiftMonth((aberta.end || refISO).slice(0, 7), -1), 6, true, (aberta.end || refISO).slice(0, 7));
-    const usado = limite > 0 ? aberta.total + pendentes.reduce((s, i) => s + i.faltam, 0) + parcelas.total : 0;
+    const usado = limite > 0 ? aberta.faltam + pendentes.reduce((s, i) => s + i.faltam, 0) + parcelas.total : 0;
     return { configurado, invoices, aberta, pendentes, aPagar: pendentes.reduce((s, i) => s + i.faltam, 0), limite, usado, livre: limite > 0 ? limite - usado : 0, parcelas: parcelas.total };
   }
 
@@ -964,10 +964,10 @@
   function aliquotaIR(dias) {
     return dias <= 180 ? 0.225 : dias <= 360 ? 0.2 : dias <= 720 ? 0.175 : 0.15;
   }
-  function rendimentoLiquido(rendimento, dias, isento = false) {
+  function rendimentoLiquido(rendimento, dias, isento = false, cobraIOF = true) {
     const g = Math.max(Number(rendimento) || 0, 0), d = Math.max(Math.floor(Number(dias) || 0), 0);
     if (isento || !g) return { iof: 0, ir: 0, aliquota: 0, liquido: g };
-    const iof = d < 30 ? g * (IOF_TABELA[Math.max(d, 1) - 1] / 100) : 0;
+    const iof = cobraIOF && d < 30 ? g * (IOF_TABELA[Math.max(d, 1) - 1] / 100) : 0;
     const aliquota = aliquotaIR(d), ir = (g - iof) * aliquota;
     return { iof, ir, aliquota, liquido: g - iof - ir };
   }
