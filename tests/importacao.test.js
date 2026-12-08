@@ -265,7 +265,8 @@ test('monthSummary separa o que foi no cartão do que saiu da conta', () => {
     { id: '3', data: '2026-11-04', valor: 800, tipo: 'Saída', categoria: 'Compras', forma: 'Crédito' },
   ];
   const s = lib.monthSummary(t, '2026-11');
-  assert.deepEqual([s.entradas, s.saidas, s.resultado, s.noCartao, s.emConta], [3000, 1000, 2000, 800, 2800]);
+  // Sobrou conta o que saiu de verdade: a compra no crédito só entra quando a fatura for paga
+  assert.deepEqual([s.entradas, s.saidas, s.pagas, s.resultado, s.noCartao, s.emConta], [3000, 1000, 200, 2800, 800, 2800]);
 });
 
 test('dataWarnings avisa mês só de cartão, contagem em dobro da fatura e excesso de "Outros"', () => {
@@ -446,7 +447,7 @@ test('neutralSummary mostra o que ficou de fora das contas no mês', () => {
 
 test('monthSummary soma as faturas pagas do mês à parte', () => {
   const s = lib.monthSummary([{ data: '2026-11-10', valor: 400, tipo: 'Saída', forma: 'Pix', categoria: 'Fatura paga' }], '2026-11');
-  assert.deepEqual([s.faturasPagas, s.saidas], [400, 0]);
+  assert.deepEqual([s.faturasPagas, s.saidas, s.pagas, s.resultado], [400, 0, 400, -400]); // fatura paga diminui o Sobrou
 });
 
 test('limite do cartão: parcelas que ainda vão vir contam como limite em uso', () => {

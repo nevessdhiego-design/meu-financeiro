@@ -679,7 +679,7 @@
   // ---- Visão do mês: conta x cartão, sem contar a mesma coisa duas vezes ----
   // noBeneficio / entradasBeneficio: o que foi pago ou recebido no cartão benefício (VR), que não passa pela conta.
   function monthSummary(transactions, month) {
-    const r = { entradas: 0, saidas: 0, resultado: 0, noCartao: 0, emConta: 0, count: 0, outros: 0, faturasPagas: 0, noBeneficio: 0, entradasBeneficio: 0 };
+    const r = { entradas: 0, saidas: 0, pagas: 0, resultado: 0, noCartao: 0, emConta: 0, count: 0, outros: 0, faturasPagas: 0, noBeneficio: 0, entradasBeneficio: 0 };
     for (const t of transactions) {
       if (!String(t.data || '').startsWith(month)) continue;
       const v = Number(t.valor) || 0, entrada = t.tipo === 'Entrada', credito = t.forma === 'Crédito', beneficio = t.forma === 'Benefício';
@@ -692,7 +692,10 @@
       if (entrada) r.entradas += v;
       else { r.saidas += v; if (credito) r.noCartao += v; if ((t.categoria || 'Outros') === 'Outros') r.outros += v; }
     }
-    r.resultado = r.entradas - r.saidas;
+    // Sobrou = o que entrou − o que de fato saiu: débito, Pix e dinheiro, mais a fatura paga no mês. Compra no crédito
+    // entra quando a fatura é paga (senão contaria duas vezes). "saidas" segue com as compras do mês, para gastos e metas.
+    r.pagas = r.saidas - r.noCartao + r.faturasPagas;
+    r.resultado = r.entradas - r.pagas;
     return r;
   }
 

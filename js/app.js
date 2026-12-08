@@ -684,15 +684,20 @@ function renderGeral(){
   // 5) Resultado do mês: tudo que foi gasto, na conta, no cartão ou no VR
   heroMonth.textContent = selectedMonth.slice(0,4)===curMonth().slice(0,4) ? monthLabel(selectedMonth).replace(/ de \d{4}$/,'') : monthLabel(selectedMonth);
   hSaldo.textContent = fmt(S.resultado);
-  hEntradas.textContent = fmt(S.entradas); hSaidas.textContent = fmt(S.saidas);
-  const neutros = neutralSummary(transactions, selectedMonth);
+  hEntradas.textContent = fmt(S.entradas); hSaidas.textContent = fmt(S.pagas);
+  hSaidas.title = `Débito, Pix e dinheiro ${fmt(S.saidas - S.noCartao)} + fatura paga ${fmt(S.faturasPagas)}`;
+  // fatura paga já conta no Sobrou: fica fora da linha do que "não conta"
+  const neutros = neutralSummary(transactions, selectedMonth).filter(n=>n.categoria!=='Fatura paga');
   neutrosNote.hidden = !neutros.length;
   // uma linha só: o total do que não conta (fatura paga, cofres, transferências); o detalhe fica em "Ver"
   neutrosNote.innerHTML = neutros.length ? `Não contam como gasto nem ganho: <span class="money">${fmt(sum(neutros, n=>n.total))}</span> <button type="button" id="btnVerNeutros">Ver</button>` : '';
   neutrosNote.title = neutros.map(n=>`${n.categoria}: ${fmt(n.total)} (${n.n})`).join(' · ');
   heroPill.textContent = S.entradas>0
-    ? (S.saidas>S.entradas ? 'gastou mais do que entrou' : `${pct(S.saidas/S.entradas)} gasto`)
-    : (S.saidas>0 ? 'Sem entradas neste mês' : '');
+    ? (S.pagas>S.entradas ? 'saiu mais do que entrou' : `${pct(S.pagas/S.entradas)} saiu`)
+    : (S.pagas>0 ? 'Sem entradas neste mês' : '');
+  // compras no crédito do mês ainda não pagas: avisa que entram no Sobrou quando a fatura for paga
+  creditoNote.hidden = !(S.noCartao>0);
+  creditoNote.innerHTML = S.noCartao>0 ? `No crédito este mês: <span class="money">${fmt(S.noCartao)}</span> · entra no Sobrou quando você pagar a fatura` : '';
 
   // Plano: só o salário é dinheiro livre; VR e VT ficam no cartão benefício. O celular quitado sai dos fixos.
   const recursos = config.salario;
@@ -1471,7 +1476,7 @@ btnIosHintClose.addEventListener('click', ()=>{
 // ---- Render geral ----
 
 // ---- Sincronização entre aparelhos (criptografada; veja docs/sincronizacao.md) ----
-const APP_VERSION = 'v37'; // igual ao cache do sw.js
+const APP_VERSION = 'v38'; // igual ao cache do sw.js
 const SYNC_KEY = 'meu-financeiro-sync';
 let syncCfg = null, syncTimer = null, syncBusy = false, syncMsg = {text:'', err:false};
 function loadSyncCfg(){ try{ syncCfg = JSON.parse(localStorage.getItem(SYNC_KEY)||'null'); }catch(e){ syncCfg = null; } }
