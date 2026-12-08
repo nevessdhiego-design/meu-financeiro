@@ -785,8 +785,12 @@
       inv.start = inv.end ? addDaysISO(addMonthsISO(inv.end, -1, fecha), 1) : '';
       const ancora = inv.due || inv.end || `${inv.key}-28`;
       let pago = 0;
-      if (!manuais[inv.key] && inv.total > 0) { // pagamentos de fatura perto do vencimento abatem esta fatura, um por vez
-        const from = addDaysISO(ancora, -35), to = addDaysISO(ancora, 10);
+      // Pagamentos de fatura perto do vencimento abatem esta fatura, um por vez. Vale também para a marcada com "Já paguei":
+      // senão o pagamento lançado sobra e é usado na fatura seguinte, que parece paga sem ser.
+      if (inv.total > 0) {
+        // pago até o vencimento da fatura anterior é daquela fatura: a sobra não vira "pagamento antecipado" desta
+        const anterior = inv.due ? addDaysISO(addMonthsISO(inv.due, -1, vence), 1) : '';
+        const janela = addDaysISO(ancora, -35), from = anterior > janela ? anterior : janela, to = addDaysISO(ancora, 10);
         for (const p of pays) {
           if (p.left <= 0 || p.data < from || p.data > to) continue;
           const take = Math.min(p.left, inv.total - pago);

@@ -732,3 +732,18 @@ test('dinheiro em espécie fica na carteira e não mexe na conta do banco', () =
   // sem carteira cadastrada, o dinheiro continua na conta (comportamento antigo)
   assert.equal(lib.kindOf({ forma: 'Dinheiro' }, [{ tipo: 'conta' }]), 'conta');
 });
+
+test('fatura paga: o pagamento não pula para a próxima (com "Já paguei" ou pagando a mais)', () => {
+  const parc = lib.splitInstallments({ id: 'p', descricao: 'Fone', valor: 300, tipo: 'Saída', categoria: 'Compras', forma: 'Crédito', pago: 'Sim', data: '2026-11-15' }, 3);
+  const t = [
+    { id: 'a', descricao: 'Mercado', valor: 200, tipo: 'Saída', categoria: 'Alimentação', forma: 'Crédito', pago: 'Sim', data: '2026-11-10' }, ...parc,
+    { id: 'f', descricao: 'Pagamento fatura', valor: 300, tipo: 'Saída', categoria: 'Fatura paga', forma: 'Pix', pago: 'Sim', data: '2026-12-08' },
+  ];
+  // marcou "Já paguei" e também lançou o pagamento: a fatura atual é a de janeiro, com a parcela 2/3 inteira
+  const s = lib.cardSummary(t, { cartaoFecha: 3, cartaoVence: 10, faturasPagas: { '2026-12': true } }, '2026-12-08');
+  assert.deepEqual([s.aberta.key, s.aberta.faltam, s.pendentes.length], ['2027-01', 100, 0]);
+  // pagou a fatura de dezembro com valor maior (até o vencimento dela): a sobra não abate a de janeiro
+  const maior = t.map((x) => (x.id === 'f' ? { ...x, valor: 350 } : x));
+  const s2 = lib.cardSummary(maior, { cartaoFecha: 3, cartaoVence: 10 }, '2026-12-08');
+  assert.deepEqual([s2.aberta.key, s2.aberta.faltam, s2.pendentes.length], ['2027-01', 100, 0]);
+});
