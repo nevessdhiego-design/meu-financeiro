@@ -777,6 +777,25 @@
       e.n++;
     }
     const refKey = faturaOf({ data: refISO }, fecha, vence);
+    // Parcelas que ainda vão cair: a fatura importada só traz a parcela dela (ex.: 3/10). As seguintes entram como
+    // previsão nas próximas faturas, a partir da atual, até a parcela de verdade ser lançada ou importada.
+    const ultimas = new Map();
+    for (const t of transactions) {
+      if (t.forma !== 'Crédito' || t.tipo !== 'Saída' || isNeutral(t) || !t.data) continue;
+      const inst = parseInstallment(t.descricao);
+      if (!inst) continue;
+      // loja reconhecida ou, se não, a própria descrição sem o "3/10"
+      const mk = merchantKey(t.descricao) || normalizeText(t.descricao).replace(/(parcela|parc)?\.?\s*\d{1,2}\s*\/\s*\d{1,2}/g, '').replace(/\s+/g, ' ').trim();
+      const id = `${mk}|${(Number(t.valor) || 0).toFixed(2)}|${inst.total}`, g = ultimas.get(id);
+      if (!g || inst.n > g.n) ultimas.set(id, { n: inst.n, total: inst.total, valor: Number(t.valor) || 0, key: faturaOf(t, fecha, vence) });
+    }
+    for (const g of ultimas.values()) {
+      for (let k = 1; k <= g.total - g.n; k++) {
+        const key = shiftMonth(g.key, k);
+        if (key < refKey) continue; // fatura que já passou: não inventa pendência
+        const e = touch(key); e.total += g.valor; e.n++; e.previsto = (e.previsto || 0) + g.valor;
+      }
+    }
     touch(refKey); // a fatura aberta existe mesmo sem compras
     const invoices = [...map.values()].sort((a, b) => a.key.localeCompare(b.key));
     const pays = (payments || transactions).filter((t) => t.categoria === 'Fatura paga' && t.tipo === 'Saída' && t.pago !== 'Não' && t.data)
@@ -811,9 +830,10 @@
     }
     const aberta = invoices.find((i) => i.status === 'aberta') || invoices.find((i) => i.key === refKey);
     const pendentes = invoices.filter((i) => (i.status === 'fechada' || i.status === 'vencida') && i.faltam > 0.005);
-    const parcelas = installmentSchedule(transactions, shiftMonth((aberta.end || refISO).slice(0, 7), -1), 6, true, (aberta.end || refISO).slice(0, 7));
-    const usado = limite > 0 ? aberta.faltam + pendentes.reduce((s, i) => s + i.faltam, 0) + parcelas.total : 0;
-    return { configurado, invoices, aberta, pendentes, aPagar: pendentes.reduce((s, i) => s + i.faltam, 0), limite, usado, livre: limite > 0 ? limite - usado : 0, parcelas: parcelas.total };
+    // limite em uso: o que falta das fechadas, da atual e das próximas (parcelas previstas e compras já lançadas)
+    const futuras = invoices.filter((i) => i.key > aberta.key).reduce((s, i) => s + i.faltam, 0);
+    const usado = limite > 0 ? aberta.faltam + pendentes.reduce((s, i) => s + i.faltam, 0) + futuras : 0;
+    return { configurado, invoices, aberta, pendentes, aPagar: pendentes.reduce((s, i) => s + i.faltam, 0), limite, usado, livre: limite > 0 ? limite - usado : 0, parcelas: futuras };
   }
 
   // ---- Várias contas e cartões, cada um com o seu saldo ----

@@ -748,3 +748,20 @@ test('fatura paga: o pagamento não pula para a próxima (com "Já paguei" ou pa
   const s2 = lib.cardSummary(maior, { cartaoFecha: 3, cartaoVence: 10 }, '2026-12-08');
   assert.deepEqual([s2.aberta.key, s2.aberta.faltam, s2.pendentes.length], ['2027-01', 100, 0]);
 });
+
+test('fatura atual já conta as parcelas que faltam das compras importadas', () => {
+  // fecha dia 6 e vence dia 13; importou a fatura de dezembro com duas compras parceladas (dados fictícios)
+  const t = [
+    { data: '2026-11-20', valor: 100, tipo: 'Saída', forma: 'Crédito', categoria: 'Compras', descricao: 'Loja A 3/10', fatura: '2026-12' },
+    { data: '2026-11-22', valor: 40, tipo: 'Saída', forma: 'Crédito', categoria: 'Compras', descricao: 'Loja B 4/5', fatura: '2026-12' },
+    { data: '2026-12-05', valor: 140, tipo: 'Saída', forma: 'Pix', categoria: 'Fatura paga' },
+  ];
+  const cfg = { cartaoFecha: 6, cartaoVence: 13, cartaoLimite: 2000 };
+  const c = lib.cardSummary(t, cfg, '2026-12-08');
+  assert.deepEqual([c.aberta.key, c.aberta.due, c.aberta.total, c.aberta.faltam], ['2027-01', '2027-01-13', 140, 140]); // 4/10 + 5/5
+  assert.equal(c.invoices.find((i) => i.key === '2027-02').total, 100); // só a Loja A segue
+  assert.deepEqual([c.pendentes.length, c.usado], [0, 140 + 100 * 6]);
+  // a parcela de verdade, quando lançada, toma o lugar da previsão (não conta duas vezes)
+  const com = [...t, { data: '2026-12-20', valor: 100, tipo: 'Saída', forma: 'Crédito', categoria: 'Compras', descricao: 'Loja A 4/10' }];
+  assert.equal(lib.cardSummary(com, cfg, '2026-12-08').aberta.total, 140);
+});
