@@ -385,7 +385,14 @@ body.privacy .money,body.privacy .evoSvg,body.privacy .spark,body.privacy .stack
 .kRow span{flex:1;min-width:0;}
 .kRow b{font-weight:700;}
 .kRow button{flex:none;padding:4px 10px;border-radius:999px;background:#fff;color:#111;font-size:.74rem;font-weight:700;}
-#neutrosNote button{color:var(--brand);font-weight:700;text-decoration:underline;padding:0 2px;}
+#neutrosNote button,#creditoNote button,.ajusteSobrou button{color:var(--brand);font-weight:700;text-decoration:underline;padding:0 2px;}
+.ajusteSobrou{margin-top:4px;}
+.ajusteForm{display:grid;gap:6px;margin-top:8px;padding:10px;border:1px solid var(--line);border-radius:12px;}
+.ajusteForm label{font-weight:700;font-size:.9rem;}
+.ajusteRow{display:flex;align-items:center;gap:6px;}
+.ajusteRow input{flex:1 1 0;width:0;min-width:0;}
+.ajusteRow .btn{flex:none;width:auto;padding:10px 12px;}
+.ajusteForm small{color:var(--muted);}
 
 .outRow{display:flex;align-items:center;gap:10px;padding:12px 4px;border-top:1px solid var(--line);}
 .outRow .outInfo{flex:1;min-width:0;}

@@ -683,7 +683,8 @@ function renderGeral(){
 
   // 5) Resultado do mês: tudo que foi gasto, na conta, no cartão ou no VR
   heroMonth.textContent = selectedMonth.slice(0,4)===curMonth().slice(0,4) ? monthLabel(selectedMonth).replace(/ de \d{4}$/,'') : monthLabel(selectedMonth);
-  hSaldo.textContent = fmt(S.resultado);
+  const ajuste = ajusteSobrouDo(selectedMonth);
+  hSaldo.textContent = fmt(S.resultado + ajuste);
   hEntradas.textContent = fmt(S.entradas); hSaidas.textContent = fmt(S.pagas);
   hSaidas.title = `Débito, Pix e dinheiro ${fmt(S.saidas - S.noCartao)} + fatura paga ${fmt(S.faturasPagas)}`;
   // fatura paga já conta no Sobrou: fica fora da linha do que "não conta"
@@ -700,6 +701,7 @@ function renderGeral(){
   const notas = [];
   if(S.resgatado>0) notas.push(`Tirou dos cofres: <span class="money">${fmt(S.resgatado)}</span> · conta no Sobrou`);
   if(S.noCartao>0) notas.push(`No crédito este mês: <span class="money">${fmt(S.noCartao)}</span> · entra no Sobrou quando você pagar a fatura`);
+  if(ajuste) notas.push(`Ajuste do mês: <span class="money">${fmt(ajuste)}</span> · <button type="button" id="btnTirarAjuste">tirar</button>`);
   creditoNote.hidden = !notas.length;
   creditoNote.innerHTML = notas.join('<br>');
 
@@ -817,6 +819,34 @@ function filteredList(){
     matchesSearch(t, fBusca.value)
   );
 }
+// Ajustar o Sobrou: você informa o valor certo e o app guarda só a diferença do mês.
+// Os lançamentos seguintes continuam somando e subtraindo normalmente a partir dele.
+function ajusteSobrouDo(mes){ return Number((config.ajusteSobrou||{})[mes])||0; }
+function setAjusteSobrou(mes, delta){
+  const m = {...(config.ajusteSobrou||{})};
+  if(Math.abs(delta)<0.005) delete m[mes]; else m[mes] = Math.round(delta*100)/100;
+  config = {...config, ajusteSobrou: m};
+  saveLocalState(); render();
+}
+btnAjusteSobrou.addEventListener('click', ()=>{
+  const atual = monthSummary(transactions, selectedMonth).resultado + ajusteSobrouDo(selectedMonth);
+  ajusteSobrouValor.value = (Math.round(atual*100)/100).toFixed(2);
+  ajusteSobrouForm.hidden = false; ajusteSobrouValor.focus(); ajusteSobrouValor.select();
+});
+btnAjusteCancelar.addEventListener('click', ()=>{ ajusteSobrouForm.hidden = true; });
+ajusteSobrouForm.addEventListener('submit', e=>{
+  e.preventDefault();
+  const valor = Number(String(ajusteSobrouValor.value).replace(',', '.'));
+  if(!Number.isFinite(valor)) return;
+  setAjusteSobrou(selectedMonth, valor - monthSummary(transactions, selectedMonth).resultado);
+  ajusteSobrouForm.hidden = true;
+  showToast('Sobrou ajustado ✓');
+});
+document.addEventListener('click', e=>{
+  if(!e.target.closest('#btnTirarAjuste')) return;
+  setAjusteSobrou(selectedMonth, 0);
+  showToast('Ajuste removido');
+});
 document.addEventListener('click', e=>{
   if(!e.target.closest('#btnVerNeutros')) return;
   viewFilter = 'neutros'; fMes.value = selectedMonth; goTab('lanc');
@@ -1480,7 +1510,7 @@ btnIosHintClose.addEventListener('click', ()=>{
 // ---- Render geral ----
 
 // ---- Sincronização entre aparelhos (criptografada; veja docs/sincronizacao.md) ----
-const APP_VERSION = 'v40'; // igual ao cache do sw.js
+const APP_VERSION = 'v41'; // igual ao cache do sw.js
 const SYNC_KEY = 'meu-financeiro-sync';
 let syncCfg = null, syncTimer = null, syncBusy = false, syncMsg = {text:'', err:false};
 function loadSyncCfg(){ try{ syncCfg = JSON.parse(localStorage.getItem(SYNC_KEY)||'null'); }catch(e){ syncCfg = null; } }

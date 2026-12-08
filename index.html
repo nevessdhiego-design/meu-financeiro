@@ -145,6 +145,13 @@ if(document.readyState==='complete')ready();else window.addEventListener('load',
           </div>
           <p class="hint" id="creditoNote" hidden></p>
           <p class="hint" id="neutrosNote" hidden></p>
+          <p class="hint ajusteSobrou"><button type="button" id="btnAjusteSobrou">Ajustar o Sobrou</button></p>
+          <form class="ajusteForm" id="ajusteSobrouForm" hidden>
+            <label for="ajusteSobrouValor">Sobrou de verdade neste mês</label>
+            <div class="ajusteRow"><span>R$</span><input id="ajusteSobrouValor" type="number" step="0.01" inputmode="decimal" required>
+            <button type="submit" class="btn primary">Salvar</button><button type="button" class="btn" id="btnAjusteCancelar">Cancelar</button></div>
+            <small>Os próximos lançamentos continuam mexendo no Sobrou a partir desse valor.</small>
+          </form>
           <div class="followup" id="parcelasPanel">
             <h4 class="groupTitle">Parcelas <small class="tituloNota">que faltam × valor</small></h4>
             <div class="pfList" id="pfList"></div>
