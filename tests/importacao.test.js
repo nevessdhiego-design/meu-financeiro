@@ -783,7 +783,7 @@ test('compra no dia do fechamento vai para a fatura seguinte', () => {
   assert.equal(lib.cardSummary(t, cfg, '2026-12-06').aberta.key, '2027-01');
 });
 
-test('Sobrou: o que foi tirado dos cofres para pagar contas entra; guardar e tirar no mesmo mês se anulam', () => {
+test('Sobrou: o que foi tirado dos cofres para pagar contas entra; guardar não mexe no Sobrou', () => {
   const t = [
     { data: '2026-12-01', valor: 1000, tipo: 'Entrada', categoria: 'Salário', forma: 'Pix' },
     { data: '2026-12-02', valor: 200, tipo: 'Entrada', categoria: 'Resgate', forma: 'Pix' },
@@ -792,5 +792,21 @@ test('Sobrou: o que foi tirado dos cofres para pagar contas entra; guardar e tir
   const s = lib.monthSummary(t, '2026-12');
   assert.deepEqual([s.resgatado, s.resultado], [200, 12]);
   const comAporte = lib.monthSummary([...t, { data: '2026-12-05', valor: 50, tipo: 'Saída', categoria: 'Reserva', forma: 'Pix' }], '2026-12');
-  assert.deepEqual([comAporte.resgatado, comAporte.resultado], [150, -38]);
+  assert.deepEqual([comAporte.resgatado, comAporte.resultado], [200, 12]);
+});
+
+test('ajuste do Sobrou feito na regra antiga mantém o valor visto e guardar depois não baixa', () => {
+  const base = [
+    { id: 'a', u: 100, data: '2026-12-01', valor: 1000, tipo: 'Entrada', categoria: 'Salário', forma: 'Pix' },
+    { id: 'b', u: 100, data: '2026-12-02', valor: 200, tipo: 'Entrada', categoria: 'Resgate', forma: 'Pix' },
+    { id: 'c', u: 100, data: '2026-12-03', valor: 30, tipo: 'Saída', categoria: 'Reserva', forma: 'Pix' },
+    { id: 'd', u: 100, data: '2026-12-04', valor: 1100, tipo: 'Saída', categoria: 'Fatura paga', forma: 'Pix' },
+  ];
+  // regra antiga: 1000 + (200 − 30) − 1100 = 70; ajustou para 12 → diferença −58, no momento 500
+  const depois = [...base, { id: 'e', u: 900, data: '2026-12-08', valor: 12, tipo: 'Saída', categoria: 'Reserva', forma: 'Pix' }];
+  const novo = lib.migrarAjusteSobrou(depois, { '2026-12': -58 }, 500);
+  assert.equal(lib.monthSummary(depois, '2026-12').resultado + novo['2026-12'], 12);
+  // sem data do ajuste: mantém o valor de agora
+  const semData = lib.migrarAjusteSobrou(base, { '2026-12': -58 }, 0);
+  assert.equal(lib.monthSummary(base, '2026-12').resultado + semData['2026-12'], 12);
 });

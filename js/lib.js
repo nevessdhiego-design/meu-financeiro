@@ -697,9 +697,10 @@
     }
     // Sobrou = o que entrou − o que de fato saiu: débito, Pix e dinheiro, mais a fatura paga no mês. Compra no crédito
     // entra quando a fatura é paga (senão contaria duas vezes). "saidas" segue com as compras do mês, para gastos e metas.
-    // Tirou dos cofres mais do que guardou no mês: esse dinheiro pagou contas, então entra no Sobrou.
+    // O que tirou dos cofres entra no Sobrou (pagou contas). Guardar NÃO mexe no Sobrou: o Sobrou é o que fica
+    // depois de pagar tudo, e é justamente isso que você guarda.
     r.pagas = r.saidas - r.noCartao + r.faturasPagas;
-    r.resgatado = Math.max(r.resgates - r.aportes, 0);
+    r.resgatado = r.resgates;
     r.resultado = r.entradas + r.resgatado - r.pagas;
     return r;
   }
@@ -720,6 +721,18 @@
 
   // Quando o lançamento foi criado (o id carrega a hora: tx_<milissegundos>_...). 0 se não der para saber.
   const createdAt = (t) => { const m = /^tx_(\d{12,})/.exec(String((t && t.id) || '')); return m ? Number(m[1]) : 0; };
+  // Ajuste do Sobrou feito na regra antiga (guardar descontava do que saiu dos cofres): mantém o valor que você
+  // viu ao ajustar, no momento "em" (ms), e daí em diante vale a regra nova. Sem "em", mantém o valor de agora.
+  function migrarAjusteSobrou(transactions, ajustes, em) {
+    const out = {}, limite = Number(em) || Infinity;
+    for (const [mes, delta] of Object.entries(ajustes || {})) {
+      const antes = (transactions || []).filter((t) => (Number(t.u) || createdAt(t)) <= limite);
+      const s = monthSummary(antes, mes);
+      const antigo = s.entradas + Math.max(s.resgates - s.aportes, 0) - s.pagas;
+      out[mes] = Math.round(((Number(delta) || 0) - (s.resultado - antigo)) * 100) / 100;
+    }
+    return out;
+  }
   // Lançamento que conta depois de um valor informado na data "from" no momento "em" (ms):
   // data posterior, ou a mesma data e criado depois de informar o valor. Sem "em" (valor antigo), a mesma data só conta se sameDay.
   function afterBase(t, from, em, sameDay) {
@@ -1151,6 +1164,7 @@
   }
 
   return {
+    migrarAjusteSobrou,
     fixCartaoCategory, applyToInstallments, aliquotaIR, rendimentoLiquido, guardadoNoMes,
     fmt, pct, escapeHtml, pad2, todayISO, curMonth, shiftMonth, monthLabel, monthShort,
     normalizeText, normalizeImportText, parseImportNumber, parseImportDate,

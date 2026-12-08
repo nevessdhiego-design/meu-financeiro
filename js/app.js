@@ -821,11 +821,19 @@ function filteredList(){
 }
 // Ajustar o Sobrou: você informa o valor certo e o app guarda só a diferença do mês.
 // Os lançamentos seguintes continuam somando e subtraindo normalmente a partir dele.
-function ajusteSobrouDo(mes){ return Number((config.ajusteSobrou||{})[mes])||0; }
+// "sobrouAjustes" é a regra nova (guardar não mexe no Sobrou); "ajusteSobrou" (v41) é convertido uma vez só.
+function ajustesSobrou(){
+  if(!config.sobrouAjustes && config.ajusteSobrou && Object.keys(config.ajusteSobrou).length){
+    config = {...config, sobrouAjustes: FinLib.migrarAjusteSobrou(transactions, config.ajusteSobrou, configStamps.ajusteSobrou)};
+    saveLocalState();
+  }
+  return config.sobrouAjustes || {};
+}
+function ajusteSobrouDo(mes){ return Number(ajustesSobrou()[mes])||0; }
 function setAjusteSobrou(mes, delta){
-  const m = {...(config.ajusteSobrou||{})};
+  const m = {...ajustesSobrou()};
   if(Math.abs(delta)<0.005) delete m[mes]; else m[mes] = Math.round(delta*100)/100;
-  config = {...config, ajusteSobrou: m};
+  config = {...config, sobrouAjustes: m};
   saveLocalState(); render();
 }
 btnAjusteSobrou.addEventListener('click', ()=>{
@@ -1510,7 +1518,7 @@ btnIosHintClose.addEventListener('click', ()=>{
 // ---- Render geral ----
 
 // ---- Sincronização entre aparelhos (criptografada; veja docs/sincronizacao.md) ----
-const APP_VERSION = 'v41'; // igual ao cache do sw.js
+const APP_VERSION = 'v42'; // igual ao cache do sw.js
 const SYNC_KEY = 'meu-financeiro-sync';
 let syncCfg = null, syncTimer = null, syncBusy = false, syncMsg = {text:'', err:false};
 function loadSyncCfg(){ try{ syncCfg = JSON.parse(localStorage.getItem(SYNC_KEY)||'null'); }catch(e){ syncCfg = null; } }
