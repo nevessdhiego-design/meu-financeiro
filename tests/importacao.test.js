@@ -373,10 +373,12 @@ test('accountBalance: saldo informado + movimentos depois da data; crédito, nã
 });
 
 test('invoiceCycle: fatura aberta, fechamento e vencimento, inclusive virada de mês e ano', () => {
-  assert.deepEqual(lib.invoiceCycle('2026-11-03', 5, 12), { start: '2026-10-06', end: '2026-11-05', due: '2026-11-12' });
-  assert.deepEqual(lib.invoiceCycle('2026-11-06', 5, 12), { start: '2026-11-06', end: '2026-12-05', due: '2026-12-12' });
-  assert.deepEqual(lib.invoiceCycle('2026-12-20', 25, 5), { start: '2026-11-26', end: '2026-12-25', due: '2027-01-05' }); // vence no mês seguinte
-  assert.deepEqual(lib.invoiceCycle('2026-02-10', 31, 10), { start: '2026-02-01', end: '2026-02-28', due: '2026-03-10' }); // fechamento no dia 31 em mês curto
+  // o ciclo vai do dia do fechamento anterior até a véspera do fechamento; compra no dia do fechamento é da próxima
+  assert.deepEqual(lib.invoiceCycle('2026-11-03', 5, 12), { start: '2026-10-05', end: '2026-11-05', due: '2026-11-12' });
+  assert.deepEqual(lib.invoiceCycle('2026-11-05', 5, 12), { start: '2026-11-05', end: '2026-12-05', due: '2026-12-12' }); // no dia do fechamento
+  assert.deepEqual(lib.invoiceCycle('2026-11-06', 5, 12), { start: '2026-11-05', end: '2026-12-05', due: '2026-12-12' });
+  assert.deepEqual(lib.invoiceCycle('2026-12-20', 25, 5), { start: '2026-11-25', end: '2026-12-25', due: '2027-01-05' }); // vence no mês seguinte
+  assert.deepEqual(lib.invoiceCycle('2026-02-10', 31, 10), { start: '2026-01-31', end: '2026-02-28', due: '2026-03-10' }); // fechamento no dia 31 em mês curto
 });
 
 test('cardSummary: fatura aberta, fatura vencida com o que falta pagar e limite livre', () => {
@@ -764,4 +766,31 @@ test('fatura atual já conta as parcelas que faltam das compras importadas', () 
   // a parcela de verdade, quando lançada, toma o lugar da previsão (não conta duas vezes)
   const com = [...t, { data: '2026-12-20', valor: 100, tipo: 'Saída', forma: 'Crédito', categoria: 'Compras', descricao: 'Loja A 4/10' }];
   assert.equal(lib.cardSummary(com, cfg, '2026-12-08').aberta.total, 140);
+});
+
+test('compra no dia do fechamento vai para a fatura seguinte', () => {
+  const cfg = { cartaoFecha: 6, cartaoVence: 13 };
+  const t = [
+    { data: '2026-12-05', valor: 30, tipo: 'Saída', forma: 'Crédito', categoria: 'Transporte', descricao: 'Uber' },
+    { data: '2026-12-06', valor: 20, tipo: 'Saída', forma: 'Crédito', categoria: 'Transporte', descricao: 'Uber' }, // dia do fechamento
+    { data: '2026-12-10', valor: 30, tipo: 'Saída', forma: 'Pix', categoria: 'Fatura paga' },
+  ];
+  assert.equal(lib.faturaKey(t[0], cfg), '2026-12');
+  assert.equal(lib.faturaKey(t[1], cfg), '2027-01');
+  const c = lib.cardSummary(t, cfg, '2026-12-08');
+  assert.deepEqual([c.pendentes.length, c.aberta.key, c.aberta.total], [0, '2027-01', 20]);
+  // no próprio dia do fechamento, a fatura que fechou já não é a "atual"
+  assert.equal(lib.cardSummary(t, cfg, '2026-12-06').aberta.key, '2027-01');
+});
+
+test('Sobrou: o que foi tirado dos cofres para pagar contas entra; guardar e tirar no mesmo mês se anulam', () => {
+  const t = [
+    { data: '2026-12-01', valor: 1000, tipo: 'Entrada', categoria: 'Salário', forma: 'Pix' },
+    { data: '2026-12-02', valor: 200, tipo: 'Entrada', categoria: 'Resgate', forma: 'Pix' },
+    { data: '2026-12-04', valor: 1188, tipo: 'Saída', categoria: 'Fatura paga', forma: 'Pix' },
+  ];
+  const s = lib.monthSummary(t, '2026-12');
+  assert.deepEqual([s.resgatado, s.resultado], [200, 12]);
+  const comAporte = lib.monthSummary([...t, { data: '2026-12-05', valor: 50, tipo: 'Saída', categoria: 'Reserva', forma: 'Pix' }], '2026-12');
+  assert.deepEqual([comAporte.resgatado, comAporte.resultado], [150, -38]);
 });

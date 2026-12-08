@@ -687,17 +687,21 @@ function renderGeral(){
   hEntradas.textContent = fmt(S.entradas); hSaidas.textContent = fmt(S.pagas);
   hSaidas.title = `Débito, Pix e dinheiro ${fmt(S.saidas - S.noCartao)} + fatura paga ${fmt(S.faturasPagas)}`;
   // fatura paga já conta no Sobrou: fica fora da linha do que "não conta"
-  const neutros = neutralSummary(transactions, selectedMonth).filter(n=>n.categoria!=='Fatura paga');
+  const neutros = neutralSummary(transactions, selectedMonth).filter(n=>n.categoria!=='Fatura paga' && !(S.resgatado>0 && n.categoria==='Resgate'));
   neutrosNote.hidden = !neutros.length;
   // uma linha só: o total do que não conta (fatura paga, cofres, transferências); o detalhe fica em "Ver"
   neutrosNote.innerHTML = neutros.length ? `Não contam como gasto nem ganho: <span class="money">${fmt(sum(neutros, n=>n.total))}</span> <button type="button" id="btnVerNeutros">Ver</button>` : '';
   neutrosNote.title = neutros.map(n=>`${n.categoria}: ${fmt(n.total)} (${n.n})`).join(' · ');
-  heroPill.textContent = S.entradas>0
-    ? (S.pagas>S.entradas ? 'saiu mais do que entrou' : `${pct(S.pagas/S.entradas)} saiu`)
+  const recebido = S.entradas + S.resgatado;
+  heroPill.textContent = recebido>0
+    ? (S.pagas>recebido ? 'saiu mais do que entrou' : `${pct(S.pagas/recebido)} saiu`)
     : (S.pagas>0 ? 'Sem entradas neste mês' : '');
-  // compras no crédito do mês ainda não pagas: avisa que entram no Sobrou quando a fatura for paga
-  creditoNote.hidden = !(S.noCartao>0);
-  creditoNote.innerHTML = S.noCartao>0 ? `No crédito este mês: <span class="money">${fmt(S.noCartao)}</span> · entra no Sobrou quando você pagar a fatura` : '';
+  // resgate dos cofres que pagou contas e compras no crédito ainda não pagas: uma linha cada
+  const notas = [];
+  if(S.resgatado>0) notas.push(`Tirou dos cofres: <span class="money">${fmt(S.resgatado)}</span> · conta no Sobrou`);
+  if(S.noCartao>0) notas.push(`No crédito este mês: <span class="money">${fmt(S.noCartao)}</span> · entra no Sobrou quando você pagar a fatura`);
+  creditoNote.hidden = !notas.length;
+  creditoNote.innerHTML = notas.join('<br>');
 
   // Plano: só o salário é dinheiro livre; VR e VT ficam no cartão benefício. O celular quitado sai dos fixos.
   const recursos = config.salario;
@@ -1476,7 +1480,7 @@ btnIosHintClose.addEventListener('click', ()=>{
 // ---- Render geral ----
 
 // ---- Sincronização entre aparelhos (criptografada; veja docs/sincronizacao.md) ----
-const APP_VERSION = 'v39'; // igual ao cache do sw.js
+const APP_VERSION = 'v40'; // igual ao cache do sw.js
 const SYNC_KEY = 'meu-financeiro-sync';
 let syncCfg = null, syncTimer = null, syncBusy = false, syncMsg = {text:'', err:false};
 function loadSyncCfg(){ try{ syncCfg = JSON.parse(localStorage.getItem(SYNC_KEY)||'null'); }catch(e){ syncCfg = null; } }

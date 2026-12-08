@@ -679,13 +679,16 @@
   // ---- Visão do mês: conta x cartão, sem contar a mesma coisa duas vezes ----
   // noBeneficio / entradasBeneficio: o que foi pago ou recebido no cartão benefício (VR), que não passa pela conta.
   function monthSummary(transactions, month) {
-    const r = { entradas: 0, saidas: 0, pagas: 0, resultado: 0, noCartao: 0, emConta: 0, count: 0, outros: 0, faturasPagas: 0, noBeneficio: 0, entradasBeneficio: 0 };
+    const r = { entradas: 0, saidas: 0, pagas: 0, aportes: 0, resgates: 0, resgatado: 0, resultado: 0, noCartao: 0, emConta: 0, count: 0, outros: 0, faturasPagas: 0, noBeneficio: 0, entradasBeneficio: 0 };
     for (const t of transactions) {
       if (!String(t.data || '').startsWith(month)) continue;
       const v = Number(t.valor) || 0, entrada = t.tipo === 'Entrada', credito = t.forma === 'Crédito', beneficio = t.forma === 'Benefício';
       r.count++;
       if (!credito && !beneficio) r.emConta += entrada ? v : -v; // dinheiro que de fato entrou ou saiu da conta
       if (t.categoria === 'Fatura paga' && !entrada && t.pago !== 'Não') r.faturasPagas += v;
+      const cofre = t.categoria === 'Reserva' || t.categoria === 'Investimentos';
+      if (t.pago !== 'Não' && cofre && !entrada) r.aportes += v;
+      else if (t.pago !== 'Não' && entrada && (cofre || t.categoria === 'Resgate')) r.resgates += v;
       if (isNeutral(t)) continue;
       // VR/VT: sai só do saldo do benefício; não entra em entradas nem em saídas (não muda quanto sobrou)
       if (beneficio) { if (entrada) r.entradasBeneficio += v; else r.noBeneficio += v; continue; }
@@ -694,8 +697,10 @@
     }
     // Sobrou = o que entrou − o que de fato saiu: débito, Pix e dinheiro, mais a fatura paga no mês. Compra no crédito
     // entra quando a fatura é paga (senão contaria duas vezes). "saidas" segue com as compras do mês, para gastos e metas.
+    // Tirou dos cofres mais do que guardou no mês: esse dinheiro pagou contas, então entra no Sobrou.
     r.pagas = r.saidas - r.noCartao + r.faturasPagas;
-    r.resultado = r.entradas - r.pagas;
+    r.resgatado = Math.max(r.resgates - r.aportes, 0);
+    r.resultado = r.entradas + r.resgatado - r.pagas;
     return r;
   }
 
@@ -738,10 +743,12 @@
   }
 
   // Fatura aberta no dia refISO: do dia seguinte ao fechamento anterior até o fechamento, e o vencimento dela.
+  // A fatura fecha no dia "fecha": compra feita NESSE dia já vai para a fatura seguinte (como nos bancos).
+  // O ciclo vai do dia do fechamento anterior até a véspera do fechamento.
   function invoiceCycle(refISO, fecha, vence) {
     const [y, m, d] = refISO.split('-').map(Number);
-    const end = d <= Math.min(fecha, daysInMonth(y, m)) ? isoDay(y, m, fecha) : addMonthsISO(refISO, 1, fecha);
-    const start = addDaysISO(addMonthsISO(end, -1, fecha), 1);
+    const end = d < Math.min(fecha, daysInMonth(y, m)) ? isoDay(y, m, fecha) : addMonthsISO(refISO, 1, fecha);
+    const start = addMonthsISO(end, -1, fecha);
     const [ey, em] = end.split('-').map(Number);
     const due = vence > 0 ? (vence > fecha ? isoDay(ey, em, vence) : addMonthsISO(end, 1, vence)) : '';
     return { start, end, due };
@@ -804,7 +811,7 @@
       const [y, m] = inv.key.split('-').map(Number);
       inv.due = configurado && vence > 0 ? isoDay(y, m, vence) : '';
       inv.end = configurado ? (vence === 0 || vence > fecha ? isoDay(y, m, fecha) : addMonthsISO(`${inv.key}-01`, -1, fecha)) : '';
-      inv.start = inv.end ? addDaysISO(addMonthsISO(inv.end, -1, fecha), 1) : '';
+      inv.start = inv.end ? addMonthsISO(inv.end, -1, fecha) : '';
       const ancora = inv.due || inv.end || `${inv.key}-28`;
       let pago = 0;
       // Pagamentos de fatura perto do vencimento abatem esta fatura, um por vez. Vale também para a marcada com "Já paguei":
@@ -824,7 +831,7 @@
       inv.paga = Boolean(manuais[inv.key]) || (inv.n > 0 && pago >= inv.total * 0.95);
       inv.faltam = inv.paga ? 0 : Math.max(inv.total - pago, 0);
       inv.status = inv.paga ? 'paga'
-        : inv.end && refISO <= inv.end ? 'aberta'
+        : inv.end && refISO < inv.end ? 'aberta' // no dia do fechamento ela já fechou
         : inv.due && refISO > inv.due ? 'vencida'
         : configurado ? 'fechada' : (inv.key === refKey ? 'aberta' : 'fechada');
     }
