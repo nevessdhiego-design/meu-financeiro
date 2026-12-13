@@ -2,7 +2,7 @@
    Os dados ficam só no navegador (localStorage). As funções puras estão em lib.js (window.FinLib). */
 const { fmt, pct, escapeHtml, pad2, todayISO, curMonth, shiftMonth, monthLabel, monthShort, normalizeImportText,
         parseImportNumber, parseImportDate, monthlyTotals, matchesSearch, backupStatus,
-        dayLabel, groupByDay, categoryTotals, monthSummary, installmentSchedule, dataWarnings, recategorize,
+        dayLabel, groupByDay, categoryTotals, monthSummary, installmentSchedule, subscriptions, dataWarnings, recategorize,
         applyCategoryToSimilar, fixCartaoCategory, applyToInstallments, rendimentoLiquido, guardadoNoMes, daysBetween, splitInstallments, isNeutral, parseInstallment, ruleKey, guessCategory, importSanity, accountBalance, cardSummary, fixInstallmentDates, suggestFatura, neutralSummary, NEUTRAL_CATEGORIES, merchantKey, entitiesOf, belongsTo, entityConfig, accountsOverview, cardsOverview, defaultEntities, reserveValue, parseCdiSeries, benefitsOverview, entityLabel, kindOf, cofresOf, cofreOf, cofresOverview } = FinLib;
 
 let transactions = [];
@@ -98,7 +98,7 @@ function showToast(message, ms=2200){
 // ---- Categorias: ícone e cor ----
 const CATS = {
   'Salário':['💼','#0e9f6e'], 'VR':['🍽️','#f59e0b'], 'VT':['🚌','#0ea5e9'], 'Moradia':['🏠','#8b5cf6'],
-  'Faculdade':['🎓','#6366f1'], 'Celular':['📱','#64748b'], 'Cartão':['💳','#ef4444'], 'Lazer':['🎬','#ec4899'],
+  'Faculdade':['🎓','#6366f1'], 'Celular':['📱','#64748b'], 'Cartão':['💳','#ef4444'], 'Lazer':['🎬','#ec4899'], 'Assinaturas':['🔁','#0ea5e9'],
   'Investimentos':['📈','#10b981'], 'Reserva':['🛡️','#14b8a6'], 'Transporte':['🚗','#f97316'],
   'Alimentação':['🛒','#eab308'], 'Outros':['🧾','#94a3b8'],
   'Saúde':['💊','#06b6d4'], 'Compras':['🛍️','#d946ef'], 'Taxas e impostos':['🏛️','#78716c'], 'Transferências':['🔁','#64748b'],
@@ -146,7 +146,7 @@ controlMes.addEventListener('click', ()=>{ try{ controlMes.showPicker && control
 
 // ---- Lançamento: criar, editar, excluir ----
 // Categorias de cada tipo: saída não oferece "Salário" e entrada não oferece "Moradia".
-const CAT_SAIDA = ['Alimentação','Transporte','Moradia','Saúde','Compras','Lazer','Faculdade','Celular','Taxas e impostos','Transferências','Investimentos','Reserva','Fatura paga','Transferência própria','Outros'];
+const CAT_SAIDA = ['Assinaturas','Alimentação','Transporte','Moradia','Saúde','Compras','Lazer','Faculdade','Celular','Taxas e impostos','Transferências','Investimentos','Reserva','Fatura paga','Transferência própria','Outros'];
 const CAT_ENTRADA = ['Salário','VR','VT','Rendimentos','Transferências','Resgate','Transferência própria','Outros'];
 function setTipo(value){
   tipo.value = value;
@@ -232,7 +232,7 @@ function ajustaForma(){
 categoria.addEventListener('change', ajustaForma);
 
 function openForm(){
-  editingId = null; categoriaTouched = false; form.reset(); setTipo('Saída'); categoria.value = DEFAULT_CAT['Saída']; pago.value = 'Sim'; data.value = todayISO();
+  editingId = null; categoriaTouched = false; form.reset(); setTipo('Saída'); categoria.value = DEFAULT_CAT['Saída']; pago.value = 'Sim'; assinatura.value = ''; data.value = todayISO();
   modalTitle.textContent = 'Novo lançamento'; btnSubmit.textContent = 'Salvar lançamento'; btnDeleteTx.hidden = true;
   fillContaSelect(); fillCofreSelect(); updateParcelas(); travaCredito();
   transactionModal.showModal();
@@ -249,7 +249,7 @@ function startEdit(id){
   setTipo(t.tipo==='Entrada' ? 'Entrada' : 'Saída');
   if(![...categoria.options].some(o=>o.value===t.categoria)) categoria.add(new Option(t.categoria));
   categoria.value = t.categoria; desc.value = t.descricao;
-  valor.value = t.valor; forma.value = t.forma; pago.value = t.pago;
+  valor.value = t.valor; forma.value = t.forma; pago.value = t.pago; assinatura.value = t.assinatura ? 'sim' : '';
   btnSubmit.textContent = 'Salvar alterações'; btnDeleteTx.hidden = false;
   modalTitle.textContent = 'Editar lançamento'; fillContaSelect(t.conta, t.cartao); fillCofreSelect(t.cofre); updateParcelas(); travaCredito(); transactionModal.showModal();
 }
@@ -291,6 +291,7 @@ form.addEventListener('submit', e=>{
   const prev = editingId ? transactions.find(x=>x.id===editingId) : null;
   const payload = { ...(prev||{}), descricao:d, valor:v, tipo:tipo.value, categoria:categoria.value, forma:forma.value,
     pago:pago.value, data: data.value || todayISO() };
+  if(tipo.value==='Saída' && assinatura.value==='sim') payload.assinatura = true; else delete payload.assinatura;
   if(!rowConta.hidden) payload.conta = contaSel.value;
   if(!rowCofre.hidden){ payload.cofre = cofreSel.value; lembraCofre(payload.categoria, cofreSel.value); } else if(!CAT_COFRE.includes(payload.categoria)) delete payload.cofre;
   if(!rowCartaoFatura.hidden) payload.cartao = cartaoSel.value; else if(payload.categoria!=='Fatura paga') delete payload.cartao;
@@ -1081,6 +1082,7 @@ function renderParcelas(){
   // nome sem o "3/10" e sem o "Parcela" que vem nas faturas importadas
   const nomeParcela = d => d.replace(/\s*\d{1,2}\s*\/\s*\d{1,2}\s*$/,'').replace(/[\s\-–·]*\b(parcela|parc)\.?\s*$/i,'').trim();
   sch.itens.slice(0,3).forEach(i=>linhas.push(`<div><span title="${escapeHtml(i.descricao)}">${escapeHtml(nomeParcela(i.descricao))}</span><b class="money">${i.restantes}× ${fmt(i.valor)}</b></div>`));
+  subscriptions(transactions).forEach(s=>linhas.push(`<div><span title="${escapeHtml(s.descricao)}">${escapeHtml(s.descricao)} (assinatura)</span><b class="money">todo mês ${fmt(s.valor)}</b></div>`));
   if(sch.itens.length>3) linhas.push(`<div><span>Total que falta (+${sch.itens.length-3} compra${sch.itens.length-3===1?'':'s'})</span><b class="money">${fmt(sch.total)}</b></div>`);
   parcelasPanel.hidden = !linhas.length;
   pfList.innerHTML = linhas.join('');
