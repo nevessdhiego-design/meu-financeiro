@@ -1070,6 +1070,23 @@
     return { itens: itens.sort((a, b) => b.valor * b.restantes - a.valor * a.restantes), meses, total };
   }
 
+  // Assinaturas mensais (Meli+, Spotify...): gasto que se repete todo mês sem prazo para acabar.
+  // O usuário marca o lançamento pago como assinatura; vale o lançamento mais recente de cada uma
+  // (valor atual). Desmarcar a assinatura no lançamento mais recente encerra a recorrência.
+  function subscriptions(transactions) {
+    const by = new Map();
+    for (const t of transactions) {
+      if (t.tipo !== 'Saída' || isNeutral(t) || !t.data) continue;
+      const key = merchantKey(t.descricao) || normalizeText(t.descricao);
+      if (!key) continue;
+      const cur = by.get(key);
+      if (!cur || t.data > cur.data) by.set(key, t);
+    }
+    return [...by.values()].filter((t) => t.assinatura)
+      .map((t) => ({ descricao: t.descricao, valor: Number(t.valor) || 0, data: t.data, forma: t.forma }))
+      .sort((a, b) => b.valor - a.valor);
+  }
+
   // Avisos de "isso não bate": cada um explica o problema e, quando dá, aponta a correção automática.
   function dataWarnings(transactions, month) {
     const out = [];
@@ -1172,6 +1189,6 @@
     decodeBytes, parseBankDate, parseMoney, parseCSV, parseBankCSV, parseOFX,
     pdfItemsToLines, parsePdfStatement, guessCategory, guessForma, bankTransactions, markDuplicates,
     NEUTRAL_CATEGORIES, isNeutral, parseInstallment, merchantKey, ruleKey, markInternalTransfers, importSanity,
-    monthSummary, accountBalance, invoiceCycle, cardSummary, parseCdiSeries, reserveValue, defaultEntities, entitiesOf, belongsTo, entityConfig, accountsOverview, cardsOverview, benefitsOverview, entityLabel, kindOf, createdAt, cofresOf, cofreOf, cofresOverview, splitInstallments, faturaKey, suggestFatura, neutralSummary, fixInstallmentDates, installmentSchedule, dataWarnings, recategorize, applyCategoryToSimilar,
+    monthSummary, accountBalance, invoiceCycle, cardSummary, parseCdiSeries, reserveValue, defaultEntities, entitiesOf, belongsTo, entityConfig, accountsOverview, cardsOverview, benefitsOverview, entityLabel, kindOf, createdAt, cofresOf, cofreOf, cofresOverview, splitInstallments, faturaKey, suggestFatura, neutralSummary, fixInstallmentDates, installmentSchedule, subscriptions, dataWarnings, recategorize, applyCategoryToSimilar,
   };
 });

@@ -125,3 +125,16 @@ test('categoryTotals soma só as saídas do mês e ordena da maior para a menor'
     { categoria: 'Outros', total: 10 },
   ]);
 });
+
+test('subscriptions lista assinaturas ativas pelo lançamento mais recente', () => {
+  const list = [
+    { data: '2026-11-10', tipo: 'Saída', categoria: 'Assinaturas', descricao: 'Spotify', valor: 21.9, forma: 'Crédito', assinatura: true },
+    { data: '2026-12-10', tipo: 'Saída', categoria: 'Assinaturas', descricao: 'Spotify', valor: 23.9, forma: 'Crédito', assinatura: true },
+    { data: '2026-12-05', tipo: 'Saída', categoria: 'Assinaturas', descricao: 'Meli+', valor: 17.99, forma: 'Crédito', assinatura: true },
+    { data: '2026-12-01', tipo: 'Saída', categoria: 'Lazer', descricao: 'Cinema', valor: 40, forma: 'Pix' },
+  ];
+  assert.deepEqual(lib.subscriptions(list).map((s) => [s.descricao, s.valor]), [['Spotify', 23.9], ['Meli+', 17.99]]);
+  // lançamento mais recente sem a marca encerra a assinatura
+  const encerrada = [...list, { data: '2027-01-10', tipo: 'Saída', categoria: 'Assinaturas', descricao: 'Spotify', valor: 23.9, forma: 'Crédito' }];
+  assert.deepEqual(lib.subscriptions(encerrada).map((s) => s.descricao), ['Meli+']);
+});

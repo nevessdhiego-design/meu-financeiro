@@ -153,7 +153,7 @@ if(document.readyState==='complete')ready();else window.addEventListener('load',
             <small>Os próximos lançamentos continuam mexendo no Sobrou a partir desse valor.</small>
           </form>
           <div class="followup" id="parcelasPanel">
-            <h4 class="groupTitle">Parcelas <small class="tituloNota">que faltam × valor</small></h4>
+            <h4 class="groupTitle">Parcelas e assinaturas <small class="tituloNota">que faltam × valor</small></h4>
             <div class="pfList" id="pfList"></div>
           </div>
         </article>
@@ -297,6 +297,7 @@ if(document.readyState==='complete')ready();else window.addEventListener('load',
       <label class="row" id="rowConta" hidden><span id="lbConta">Conta</span><select id="contaSel"></select></label>
       <label class="row" id="rowCofre" hidden><span>Cofre</span><select id="cofreSel"></select></label>
       <label class="row" id="rowCartaoFatura" hidden><span>Fatura de qual cartão</span><select id="cartaoSel"></select></label>
+      <label class="row" id="rowAssinatura"><span>É assinatura mensal?</span><select id="assinatura"><option value="">Não</option><option value="sim">Sim, todo mês</option></select></label>
       <label class="row"><span>Já foi pago?</span><select id="pago"><option>Sim</option><option>Não</option></select></label>
     </div>
     <p class="hint" id="parcelasHint" hidden></p>
