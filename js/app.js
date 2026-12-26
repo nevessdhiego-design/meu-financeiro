@@ -191,6 +191,7 @@ forma.addEventListener('change', ()=>fillContaSelect(contaSel.value, cartaoSel.v
 // Compra parcelada no crédito (só ao criar): o valor digitado é o total da compra.
 parcelasSel.innerHTML = Array.from({length:24},(_,i)=>`<option value="${i+1}">${i===0?'À vista':(i+1)+'×'}</option>`).join('');
 function updateParcelas(){
+  rowFaturaAlvo.hidden = forma.value!=='Crédito';
   rowParcelas.hidden = forma.value!=='Crédito' || Boolean(editingId) || tipo.value!=='Saída';
   if(rowParcelas.hidden) parcelasSel.value = '1';
   const n = Number(parcelasSel.value)||1, v = parseFloat(valor.value);
@@ -216,8 +217,9 @@ categoria.addEventListener('change', ()=>fillCofreSelect(rowCofre.hidden ? '' : 
 categoria.addEventListener('change', ()=>fillContaSelect(contaSel.value, cartaoSel.value));
 // A categoria puxa a forma certa: VR/VT recebidos caem no cartão benefício; pagar fatura, guardar no cofre ou
 // transferir entre contas próprias não é compra no crédito.
-const SEM_CREDITO = ['Fatura paga','Reserva','Investimentos','Transferência própria','Resgate'];
-// Guardar, resgatar, pagar fatura e mover entre contas próprias não se faz no crédito
+// 'Transferência própria' fica fora: Pix no crédito pra outra conta própria é lançamento no crédito (com fatura escolhida).
+const SEM_CREDITO = ['Fatura paga','Reserva','Investimentos','Resgate'];
+// Guardar, resgatar e pagar fatura não se faz no crédito
 function travaCredito(){
   const op = [...forma.options].find(o=>o.value==='Crédito');
   if(op) op.disabled = SEM_CREDITO.includes(categoria.value) && forma.value!=='Crédito';
@@ -249,7 +251,7 @@ function startEdit(id){
   setTipo(t.tipo==='Entrada' ? 'Entrada' : 'Saída');
   if(![...categoria.options].some(o=>o.value===t.categoria)) categoria.add(new Option(t.categoria));
   categoria.value = t.categoria; desc.value = t.descricao;
-  valor.value = t.valor; forma.value = t.forma; pago.value = t.pago; assinatura.value = t.assinatura ? 'sim' : '';
+  valor.value = t.valor; forma.value = t.forma; pago.value = t.pago; assinatura.value = t.assinatura ? 'sim' : ''; faturaAlvo.value = t.faturaAlvo || '';
   btnSubmit.textContent = 'Salvar alterações'; btnDeleteTx.hidden = false;
   modalTitle.textContent = 'Editar lançamento'; fillContaSelect(t.conta, t.cartao); fillCofreSelect(t.cofre); updateParcelas(); travaCredito(); transactionModal.showModal();
 }
@@ -292,6 +294,7 @@ form.addEventListener('submit', e=>{
   const payload = { ...(prev||{}), descricao:d, valor:v, tipo:tipo.value, categoria:categoria.value, forma:forma.value,
     pago:pago.value, data: data.value || todayISO() };
   if(tipo.value==='Saída' && assinatura.value==='sim') payload.assinatura = true; else delete payload.assinatura;
+  if(forma.value==='Crédito' && /^\d{4}-(0[1-9]|1[0-2])$/.test(faturaAlvo.value)) payload.faturaAlvo = faturaAlvo.value; else delete payload.faturaAlvo;
   if(!rowConta.hidden) payload.conta = contaSel.value;
   if(!rowCofre.hidden){ payload.cofre = cofreSel.value; lembraCofre(payload.categoria, cofreSel.value); } else if(!CAT_COFRE.includes(payload.categoria)) delete payload.cofre;
   if(!rowCartaoFatura.hidden) payload.cartao = cartaoSel.value; else if(payload.categoria!=='Fatura paga') delete payload.cartao;
