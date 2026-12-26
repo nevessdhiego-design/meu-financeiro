@@ -648,6 +648,8 @@
     return Array.from({ length: n }, (_, i) => ({
       ...t, descricao: `${desc} ${i + 1}/${n}`, valor: (base + (i === 0 ? resto : 0)) / 100,
       data: i === 0 ? t.data : addMonthsISO(t.data, i, dia), parcelaDe: grupo,
+      // Pix/compra com fatura escolhida: cada parcela cai na fatura seguinte à anterior.
+      ...(validMonth(t.faturaAlvo) ? { faturaAlvo: shiftMonth(t.faturaAlvo, i) } : {}),
     }));
   }
 
@@ -770,7 +772,10 @@
   // Cada compra no crédito pertence a uma FATURA, identificada pelo mês do vencimento ("2026-12"). Quem importou a fatura
   // grava a etiqueta (fatura) em cada lançamento; os demais caem na fatura pelo dia de fechamento. Assim as parcelas com a
   // data da compra original, ou um fechamento informado errado, não espalham a mesma fatura em duas.
+  const validMonth = (m) => /^\d{4}-(0[1-9]|1[0-2])$/.test(String(m || ''));
   const faturaOf = (t, fecha, vence) => {
+    // Fatura escolhida à mão (ex.: Pix no crédito cobrado só em fevereiro) manda mais que a data e que a etiqueta da importação.
+    if (validMonth(t.faturaAlvo)) return t.faturaAlvo;
     if (t.fatura) return t.fatura;
     if (fecha >= 1 && fecha <= 31) { const c = invoiceCycle(t.data, fecha, vence); return (c.due || c.end).slice(0, 7); }
     return String(t.data).slice(0, 7);
@@ -791,7 +796,8 @@
     const map = new Map();
     const touch = (key) => { if (!map.has(key)) map.set(key, { key, total: 0, n: 0 }); return map.get(key); };
     for (const t of transactions) {
-      if (t.forma !== 'Crédito' || isNeutral(t) || !t.data) continue;
+      // Neutro no crédito com fatura escolhida (Pix pra outra conta própria) conta na fatura, sem virar gasto.
+      if (t.forma !== 'Crédito' || !t.data || (isNeutral(t) && !validMonth(t.faturaAlvo))) continue;
       const e = touch(faturaOf(t, fecha, vence));
       e.total += (t.tipo === 'Entrada' ? -1 : 1) * (Number(t.valor) || 0);
       e.n++;

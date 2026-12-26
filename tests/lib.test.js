@@ -138,3 +138,32 @@ test('subscriptions lista assinaturas ativas pelo lançamento mais recente', () 
   const encerrada = [...list, { data: '2027-01-10', tipo: 'Saída', categoria: 'Assinaturas', descricao: 'Spotify', valor: 23.9, forma: 'Crédito' }];
   assert.deepEqual(lib.subscriptions(encerrada).map((s) => s.descricao), ['Meli+']);
 });
+
+test('faturaAlvo: Pix no crédito cai na fatura escolhida, não na da data', () => {
+  const config = { cartaoFecha: 5, cartaoVence: 12, cartaoLimite: 5000 };
+  const pix = { data: '2026-12-26', tipo: 'Saída', categoria: 'Transferências', descricao: 'Pix no crédito', valor: 500, forma: 'Crédito', faturaAlvo: '2027-02' };
+  assert.equal(lib.faturaKey(pix, config), '2027-02');
+  const resumo = lib.cardSummary([pix], config, '2026-12-26');
+  assert.equal(resumo.invoices.find((i) => i.key === '2027-02').total, 500);
+  assert.equal(resumo.invoices.find((i) => i.key === '2027-01').total, 0);
+});
+
+test('sem faturaAlvo, a fatura continua sendo a da data (lançamento antigo igual)', () => {
+  const config = { cartaoFecha: 5, cartaoVence: 12, cartaoLimite: 5000 };
+  const compra = { data: '2026-12-26', tipo: 'Saída', categoria: 'Compras', descricao: 'Loja', valor: 100, forma: 'Crédito' };
+  assert.equal(lib.faturaKey(compra, config), '2027-01');
+  const resumo = lib.cardSummary([compra], config, '2026-12-26');
+  assert.equal(resumo.invoices.find((i) => i.key === '2027-01').total, 100);
+  // valor inválido é ignorado, volta para a fatura da data
+  assert.equal(lib.faturaKey({ ...compra, faturaAlvo: 'fevereiro' }, config), '2027-01');
+});
+
+test('neutro no crédito com faturaAlvo conta na fatura, mas fora dos gastos', () => {
+  const config = { cartaoFecha: 5, cartaoVence: 12, cartaoLimite: 5000 };
+  const pix = { data: '2026-12-26', tipo: 'Saída', categoria: 'Transferência própria', descricao: 'Pix pra outra conta', valor: 800, forma: 'Crédito', faturaAlvo: '2027-02' };
+  const resumo = lib.cardSummary([pix], config, '2026-12-26');
+  assert.equal(resumo.invoices.find((i) => i.key === '2027-02').total, 800);
+  assert.equal(lib.monthSummary([pix], '2026-12').saidas, 0);
+  assert.deepEqual(lib.categoryTotals([pix], '2026-12'), []);
+  assert.equal(lib.monthlyTotals([pix], '2026-12', 1)[0].saidas, 0);
+});
