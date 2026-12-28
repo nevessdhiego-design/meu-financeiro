@@ -657,10 +657,15 @@ function renderGeral(){
   kBarWrap.hidden = !(card.limite>0);
   if(card.limite>0){ const r = card.usado/card.limite; kBar.style.width = Math.min(Math.max(r,0),1)*100+'%'; kBar.className = r>=1 ? 'over' : r>=.8 ? 'warn' : ''; }
   const pend = cards.flatMap(c=>c.pendentes.map(i=>({c,i})));
+  // Próximas faturas (ex.: Pix cobrado só em fevereiro): aparecem aqui pra não parecer que sumiram,
+  // mas sem botão de pagar — ainda não fecharam e não entram no "a pagar".
+  const prox = cards.flatMap(c=>(c.proximas||[]).map(i=>({c,i})));
   kFechadaLabel.textContent = pend.length ? `A pagar (${pend.length} fatura${pend.length===1?'':'s'})` : 'Faturas fechadas';
   kFechada.textContent = pend.length ? fmt(sum(pend, p=>p.i.faltam)) : 'nada a pagar';
   kList.innerHTML = pend.map(({c,i})=>
     `<div class="kRow"><span>${varios ? escapeHtml(c.entity.nome)+' · ' : ''}${i.due ? 'Vence '+dd(i.due) : 'Fatura de '+i.key.slice(5,7)+'/'+i.key.slice(0,4)}${i.status==='vencida'?' · vencida':''}${i.pago>0?' · pago '+fmt(i.pago):''}</span><b class="money">${fmt(i.faltam)}</b><button type="button" data-paga="${escapeHtml(c.entity.id+'|'+i.key)}">Já paguei</button></div>`).join('')
+    + prox.map(({c,i})=>
+    `<div class="kRow"><span>${varios ? escapeHtml(c.entity.nome)+' · ' : ''}Próxima fatura · ${monthLabel(i.key)}${i.due ? ' · vence '+dd(i.due) : ''}</span><b class="money">${fmt(i.faltam)}</b></div>`).join('')
     + cards.slice(1).map(c=>`<div class="kRow"><span>${escapeHtml(c.entity.nome)} · aberta${c.aberta.due ? ' · vence '+dd(c.aberta.due) : ''}${c.limite>0 ? ' · livre '+fmt(Math.max(c.livre,0)) : ''}</span><b class="money">${fmt(c.aberta.faltam)}</b></div>`).join('');
   kLivre.textContent = card.limite>0 ? fmt(Math.max(card.livre,0)) : '—';
   kNote.textContent = '';
