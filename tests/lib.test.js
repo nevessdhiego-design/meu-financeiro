@@ -158,6 +158,27 @@ test('sem faturaAlvo, a fatura continua sendo a da data (lançamento antigo igua
   assert.equal(lib.faturaKey({ ...compra, faturaAlvo: 'fevereiro' }, config), '2027-01');
 });
 
+test('fatura futura aparece como próxima, sem entrar no a pagar', () => {
+  const config = { cartaoFecha: 5, cartaoVence: 12, cartaoLimite: 5000 };
+  const pix = { data: '2026-12-26', tipo: 'Saída', categoria: 'Transferência própria', descricao: 'Pix no crédito', valor: 800, forma: 'Crédito', faturaAlvo: '2027-02' };
+  const pizza = { data: '2026-12-28', tipo: 'Saída', categoria: 'Alimentação', descricao: 'Pizza', valor: 90, forma: 'Crédito', faturaAlvo: '2027-02' };
+  const resumo = lib.cardSummary([pix, pizza], config, '2026-12-28');
+  // os dois lançamentos somam na fatura de fevereiro, visível como próxima
+  assert.equal(resumo.proximas.length, 1);
+  assert.equal(resumo.proximas[0].key, '2027-02');
+  assert.equal(resumo.proximas[0].total, 890);
+  assert.equal(resumo.proximas[0].status, 'proxima');
+  // fevereiro ainda não é pra pagar agora, e a fatura atual continua sendo a aberta
+  assert.deepEqual(resumo.pendentes, []);
+  assert.equal(resumo.aPagar, 0);
+  assert.equal(resumo.aberta.key, '2027-01');
+  assert.equal(resumo.aberta.status, 'aberta');
+  // sem cartão configurado, a futura também não vira "fechada" a pagar
+  const semConfig = lib.cardSummary([pix, pizza], {}, '2026-12-28');
+  assert.equal(semConfig.proximas[0].key, '2027-02');
+  assert.equal(semConfig.aPagar, 0);
+});
+
 test('neutro no crédito com faturaAlvo conta na fatura, mas fora dos gastos', () => {
   const config = { cartaoFecha: 5, cartaoVence: 12, cartaoLimite: 5000 };
   const pix = { data: '2026-12-26', tipo: 'Saída', categoria: 'Transferência própria', descricao: 'Pix pra outra conta', valor: 800, forma: 'Crédito', faturaAlvo: '2027-02' };

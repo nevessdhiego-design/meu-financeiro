@@ -849,17 +849,23 @@
       inv.pago = pago;
       inv.paga = Boolean(manuais[inv.key]) || (inv.n > 0 && pago >= inv.total * 0.95);
       inv.faltam = inv.paga ? 0 : Math.max(inv.total - pago, 0);
+      // Fatura além da atual (ex.: Pix cobrado só em fevereiro) é "próxima": ainda não fechou,
+      // não está vencida e não é pra pagar agora — mas tem que aparecer na tela, senão o
+      // lançamento parece ter sumido. Antes ela caía como 'aberta' junto da atual (fechamento
+      // no futuro) ou como 'fechada' sem cartão configurado, e sumia da vista.
       inv.status = inv.paga ? 'paga'
-        : inv.end && refISO < inv.end ? 'aberta' // no dia do fechamento ela já fechou
+        : inv.key > refKey ? 'proxima'
+        : inv.key === refKey ? 'aberta'
         : inv.due && refISO > inv.due ? 'vencida'
-        : configurado ? 'fechada' : (inv.key === refKey ? 'aberta' : 'fechada');
+        : 'fechada';
     }
     const aberta = invoices.find((i) => i.status === 'aberta') || invoices.find((i) => i.key === refKey);
     const pendentes = invoices.filter((i) => (i.status === 'fechada' || i.status === 'vencida') && i.faltam > 0.005);
+    const proximas = invoices.filter((i) => i.status === 'proxima' && i.faltam > 0.005);
     // limite em uso: o que falta das fechadas, da atual e das próximas (parcelas previstas e compras já lançadas)
     const futuras = invoices.filter((i) => i.key > aberta.key).reduce((s, i) => s + i.faltam, 0);
     const usado = limite > 0 ? aberta.faltam + pendentes.reduce((s, i) => s + i.faltam, 0) + futuras : 0;
-    return { configurado, invoices, aberta, pendentes, aPagar: pendentes.reduce((s, i) => s + i.faltam, 0), limite, usado, livre: limite > 0 ? limite - usado : 0, parcelas: futuras };
+    return { configurado, invoices, aberta, pendentes, proximas, aPagar: pendentes.reduce((s, i) => s + i.faltam, 0), limite, usado, livre: limite > 0 ? limite - usado : 0, parcelas: futuras };
   }
 
   // ---- Várias contas e cartões, cada um com o seu saldo ----
